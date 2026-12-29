@@ -87,6 +87,20 @@
       osc.start(now);
       osc.stop(now + 0.035);
     },
+    playWarning() {
+      if (!this.enabled || !this.ctx) return;
+      const now = this.ctx.currentTime;
+      const osc = this.ctx.createOscillator();
+      const gain = this.ctx.createGain();
+      osc.type = "sawtooth";
+      osc.frequency.setValueAtTime(520, now);
+      osc.frequency.setValueAtTime(380, now + 0.08);
+      gain.gain.setValueAtTime(0.09, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.16);
+      osc.connect(gain).connect(this.ctx.destination);
+      osc.start(now);
+      osc.stop(now + 0.17);
+    },
     playWaveClear() {
       if (!this.enabled || !this.ctx) return;
       const now = this.ctx.currentTime;
@@ -169,6 +183,10 @@
       chimeStrike: 0,
       flywheelA: { x: 255, y: 405, r: 72, rpm: 0, angle: 0, ratio: 0.82, label: "FW-A", color: "#d4a44a" },
       flywheelB: { x: 1025, y: 405, r: 62, rpm: 0, angle: 0, ratio: -0.64, label: "FW-B", color: "#c97442" },
+      redlineTimer: 0,
+      redlineMaxGrace: 3.5,
+      warningCooldown: 0,
+      isRedline: false,
     },
   };
 
@@ -351,6 +369,9 @@
     state.floatingTexts = [];
     state.cuckooPop = 0;
     state.hitFeedback = null;
+    state.mechanical.redlineTimer = 0;
+    state.mechanical.warningCooldown = 0;
+    state.mechanical.isRedline = false;
     generateWaveSequence();
     audio.playTick();
   }
@@ -737,6 +758,38 @@
 
     if (mech.chimeStrike > 0) {
       mech.chimeStrike = Math.max(0, mech.chimeStrike - dt * 2.4);
+    }
+
+    // 7. Redline Danger System for both flywheels + grace period recovery
+    if (state.mode === "playing") {
+      const fwARatio = fwA.rpm / (MAX_RPM * Math.abs(fwA.ratio));
+      const fwBRatio = fwB.rpm / (MAX_RPM * Math.abs(fwB.ratio) * 0.78);
+      const shaftRatio = state.rpm / MAX_RPM;
+      const maxRatio = Math.max(shaftRatio, fwARatio, fwBRatio);
+
+      mech.isRedline = maxRatio >= 0.85;
+      mech.warningCooldown = Math.max(0, mech.warningCooldown - dt);
+
+      if (mech.isRedline) {
+        mech.redlineTimer = Math.min(mech.redlineMaxGrace, mech.redlineTimer + dt);
+        triggerShake(0.08, 3 + (mech.redlineTimer / mech.redlineMaxGrace) * 6);
+        if (mech.warningCooldown <= 0) {
+          audio.playWarning();
+          mech.warningCooldown = 0.38;
+        }
+        if (mech.redlineTimer >= mech.redlineMaxGrace) {
+          state.mode = "gameover";
+          triggerShake(0.5, 14);
+          spawnFloatingText(DIAL.x, DIAL.y - 80, "OVERREV MELTDOWN!", "#d94a38");
+          audio.playMiss();
+        }
+      } else if (mech.redlineTimer > 0) {
+        // Recover grace period faster when actively braking
+        const recoverRate = state.brakeHeld ? 1.8 : 0.9;
+        mech.redlineTimer = Math.max(0, mech.redlineTimer - dt * recoverRate);
+      }
+    } else {
+      mech.isRedline = false;
     }
   }
 
@@ -1444,13 +1497,14 @@
     ctx.save();
     ctx.translate(fw.x, fw.y);
 
-    // Outer brass/copper housing ring
+    // Outer brass/copper housing ring (flashes red in redline danger)
+    const fwFlash = state.mechanical.isRedline && Math.sin(state.time * 24) > 0;
     ctx.beginPath();
     ctx.arc(0, 0, fw.r + 8, 0, Math.PI * 2);
     ctx.fillStyle = "rgba(24, 14, 8, 0.85)";
     ctx.fill();
-    ctx.lineWidth = 4;
-    ctx.strokeStyle = fw.color;
+    ctx.lineWidth = fwFlash ? 6 : 4;
+    ctx.strokeStyle = fwFlash ? "#ff4d38" : fw.color;
     ctx.stroke();
 
     // Rotating flywheel body
@@ -1607,18 +1661,20 @@
     ctx.fillRect(962, 20, 294, 118);
     ctx.strokeRect(962, 20, 294, 118);
 
-    // Redline Meter
+    // Redline Meter (flashes & displays grace countdown during danger)
+    const flash = state.mechanical.isRedline && Math.sin(state.time * 22) > 0;
+    const graceLeft = Math.max(0, state.mechanical.redlineMaxGrace - state.mechanical.redlineTimer);
     ctx.textAlign = "left";
     ctx.font = "bold 12px 'Trebuchet MS', sans-serif";
-    ctx.fillStyle = "rgba(248, 238, 216, 0.78)";
-    ctx.fillText("REDLINE METER", 978, 40);
+    ctx.fillStyle = flash ? "#ff6b57" : "rgba(248, 238, 216, 0.78)";
+    ctx.fillText(state.mechanical.isRedline ? `OVERREV! ${graceLeft.toFixed(1)}s` : "REDLINE METER", 978, 40);
     ctx.textAlign = "right";
-    ctx.fillStyle = redlineColor;
-    ctx.fillText(rpmRatio >= 0.85 ? "DANGER" : rpmRatio >= 0.65 ? "WARNING" : "SAFE", 1240, 40);
+    ctx.fillStyle = flash ? "#ff4d38" : redlineColor;
+    ctx.fillText(rpmRatio >= 0.85 ? "BRAKE!" : rpmRatio >= 0.65 ? "WARNING" : "SAFE", 1240, 40);
 
     ctx.fillStyle = "rgba(0,0,0,0.5)";
     ctx.fillRect(978, 48, 262, 12);
-    ctx.fillStyle = redlineColor;
+    ctx.fillStyle = flash ? "#ff3b28" : redlineColor;
     ctx.fillRect(978, 48, 262 * rpmRatio, 12);
 
     // Progress Bar
