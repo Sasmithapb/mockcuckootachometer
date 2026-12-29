@@ -2255,6 +2255,96 @@
     }
   }
 
+  // --- Level 3 Distinct Environment: The Cuckoo's Trap ---
+  function drawLevel3TrapEnvironment() {
+    ctx.save();
+
+    // Cooler twilight-bronze atmospheric shift so Level 3 feels visually distinct
+    ctx.fillStyle = "rgba(28, 34, 52, 0.42)";
+    ctx.fillRect(0, 0, LOGICAL_WIDTH, LOGICAL_HEIGHT);
+
+    // Elevated mechanical pathways / riveted iron catwalks
+    const drawPathway = (x, y, w) => {
+      ctx.fillStyle = "#26232b";
+      ctx.fillRect(x, y, w, 14);
+      ctx.fillStyle = "#8a6732";
+      ctx.fillRect(x, y, w, 3);
+      ctx.strokeStyle = "rgba(212, 164, 74, 0.4)";
+      ctx.lineWidth = 2;
+      ctx.strokeRect(x, y, w, 14);
+      for (let rx = x + 16; rx < x + w - 8; rx += 28) {
+        ctx.fillStyle = "#d4a44a";
+        ctx.beginPath();
+        ctx.arc(rx, y + 8, 2.2, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    };
+    drawPathway(84, 248, 280);
+    drawPathway(916, 248, 280);
+
+    // Vintage clockmaker's attic chairs silhouetted near both sides
+    const drawChair = (cx, by, flip) => {
+      ctx.save();
+      ctx.translate(cx, by);
+      ctx.scale(flip ? -1 : 1, 1);
+      ctx.fillStyle = "rgba(38, 22, 14, 0.9)";
+      ctx.strokeStyle = "rgba(212, 164, 74, 0.28)";
+      ctx.lineWidth = 2;
+      // Backrest & spindles
+      ctx.fillRect(-30, -96, 10, 96);
+      ctx.fillRect(-20, -88, 34, 12);
+      // Seat
+      ctx.fillRect(-32, -42, 58, 10);
+      // Front leg
+      ctx.fillRect(14, -32, 9, 32);
+      ctx.strokeRect(-32, -42, 58, 10);
+      ctx.restore();
+    };
+    drawChair(118, 628, false);
+    drawChair(1162, 628, true);
+
+    // Suspended cuckoo counterweights hanging on animated chains
+    const weights = [
+      { x: 220, baseY: 220, amp: 58, freq: 1.15, phase: 0 },
+      { x: 430, baseY: 185, amp: 44, freq: 1.45, phase: 1.8 },
+      { x: 850, baseY: 190, amp: 48, freq: 1.35, phase: 3.1 },
+      { x: 1060, baseY: 215, amp: 60, freq: 1.08, phase: 4.5 },
+    ];
+    for (const w of weights) {
+      const wy = w.baseY + Math.sin(state.time * w.freq + w.phase) * w.amp;
+      // Hanging chain
+      ctx.strokeStyle = "rgba(195, 160, 95, 0.7)";
+      ctx.lineWidth = 3;
+      ctx.setLineDash([7, 5]);
+      ctx.beginPath();
+      ctx.moveTo(w.x, 96);
+      ctx.lineTo(w.x, wy);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      // Brass pinecone/cylinder weight
+      const wg = ctx.createLinearGradient(w.x - 14, wy, w.x + 14, wy);
+      wg.addColorStop(0, "#5e3e16");
+      wg.addColorStop(0.5, "#f0c869");
+      wg.addColorStop(1, "#4a2e10");
+      ctx.fillStyle = wg;
+      ctx.fillRect(w.x - 13, wy, 26, 44);
+      ctx.strokeStyle = "#f4d27a";
+      ctx.lineWidth = 1.5;
+      ctx.strokeRect(w.x - 13, wy, 26, 44);
+
+      // Weight pointed cap
+      ctx.beginPath();
+      ctx.moveTo(w.x - 13, wy + 44);
+      ctx.lineTo(w.x + 13, wy + 44);
+      ctx.lineTo(w.x, wy + 56);
+      ctx.closePath();
+      ctx.fill();
+    }
+
+    ctx.restore();
+  }
+
   // --- Draw Function ---
   function draw() {
     ctx.save();
@@ -2267,6 +2357,11 @@
 
     // Cached vintage clockmaker attic environment
     ctx.drawImage(atticBackdrop, 0, 0);
+
+    // Distinct Level 3 trap atmosphere: twilight tint, weights, chains, chairs & pathways
+    if (state.currentLevel === 3 && state.mode !== "menu") {
+      drawLevel3TrapEnvironment();
+    }
 
     // Swinging antique brass pendulums behind the tachometer
     for (const p of state.pendulums) {
