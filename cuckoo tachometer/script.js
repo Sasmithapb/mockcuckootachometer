@@ -482,19 +482,33 @@
       return;
     }
 
-    if (e.code === "ArrowUp" || e.code === "KeyW" || e.code === "Space") {
-      if (!e.repeat) {
-        audio.unlock();
-        if (state.mode === "playing" && e.code === "Space") {
-          state.throttleHeld = true;
-        } else {
-          state.throttleHeld = true;
-        }
-      }
+    if (e.code === "ArrowRight" || e.code === "KeyD" || e.code === "ArrowUp" || e.code === "KeyW") {
+      audio.unlock();
+      state.throttleHeld = true;
     }
 
-    if (e.code === "ArrowDown" || e.code === "KeyS") {
+    if (e.code === "ArrowLeft" || e.code === "KeyA" || e.code === "ArrowDown" || e.code === "KeyS") {
+      audio.unlock();
       state.brakeHeld = true;
+    }
+
+    if (e.code === "Space") {
+      audio.unlock();
+      if (state.mode === "playing" && !e.repeat) {
+        state.brakeHeld = true;
+        // Check pendulum rhythm timing window for bonus!
+        const p = state.pendulums[0];
+        const beat = Math.abs(Math.sin(state.time * p.freq + p.phase));
+        if (beat < 0.28) {
+          const bonus = 150 * state.wave;
+          state.score += bonus;
+          state.combo += 1;
+          state.mechanical.chimeStrike = 0.8;
+          spawnParticles(p.x, p.y + p.length * 0.5, "#45c486", 14);
+          spawnFloatingText(DIAL.x, DIAL.y - 80, `RHYTHM BRAKE +${bonus}!`, "#45c486");
+          audio.playTick();
+        }
+      }
     }
 
     if ((e.code === "Enter" || e.code === "ShiftLeft" || e.code === "ShiftRight" || e.code === "KeyE") && !e.repeat) {
@@ -503,10 +517,10 @@
   });
 
   window.addEventListener("keyup", (e) => {
-    if (e.code === "ArrowUp" || e.code === "KeyW" || e.code === "Space") {
+    if (e.code === "ArrowRight" || e.code === "KeyD" || e.code === "ArrowUp" || e.code === "KeyW") {
       state.throttleHeld = false;
     }
-    if (e.code === "ArrowDown" || e.code === "KeyS") {
+    if (e.code === "ArrowLeft" || e.code === "KeyA" || e.code === "ArrowDown" || e.code === "KeyS" || e.code === "Space") {
       state.brakeHeld = false;
     }
   });
@@ -1022,6 +1036,16 @@
     ctx.fillRect(-3.5, 0, 7, p.length);
 
     // Weighted antique brass bob
+    const beat = Math.abs(Math.sin(state.time * p.freq + p.phase));
+    const inRhythmWindow = beat < 0.28;
+    if (inRhythmWindow && state.mode === "playing") {
+      ctx.beginPath();
+      ctx.arc(0, p.length, p.bobR + 12, 0, Math.PI * 2);
+      ctx.strokeStyle = "rgba(69, 196, 134, 0.85)";
+      ctx.lineWidth = 4;
+      ctx.stroke();
+    }
+
     const bobGrad = ctx.createRadialGradient(-8, p.length - 8, 4, 0, p.length, p.bobR);
     bobGrad.addColorStop(0, "#fae092");
     bobGrad.addColorStop(0.55, "#c9933c");
@@ -1674,8 +1698,8 @@
       ctx.textAlign = "left";
       ctx.font = "14px 'Trebuchet MS', sans-serif";
       ctx.fillStyle = "rgba(248, 238, 216, 0.65)";
-      ctx.fillText("HOLD W / UP / SPACE / CLICK: Rev Throttle", 32, 654);
-      ctx.fillText("S / DOWN: Brake   •   P: Pause   •   M: Mute", 32, 678);
+      ctx.fillText("→ / D / W: Increase Speed   •   ← / A / S: Decrease Speed", 32, 654);
+      ctx.fillText("SPACE: Brake (Green Ring = Timing Bonus!)   •   ENTER: Chime", 32, 678);
     }
   }
 
@@ -1881,11 +1905,11 @@
       ctx.font = "18px 'Trebuchet MS', sans-serif";
       ctx.fillStyle = "#f8eed8";
       const lines = [
-        "W / UP / SPACE / Left-Click  —  Rev Throttle",
-        "S / DOWN  —  Brake / Lower RPM",
+        "RIGHT ARROW / D / W / Click  —  Increase Speed",
+        "LEFT ARROW / A / S  —  Decrease Speed",
+        "SPACEBAR  —  Brake (+Bonus on Green Pendulum Ring!)",
         "ENTER / SHIFT / E / Right-Click  —  Chime Cuckoo",
-        "P / ESC  —  Pause Game",
-        "M  —  Toggle Sound",
+        "P / ESC  —  Pause   •   M  —  Toggle Sound",
       ];
       lines.forEach((line, i) => ctx.fillText(line, cx, 368 + i * 32));
     } else if (state.menuPanel === "main" && state.highScore > 0) {
