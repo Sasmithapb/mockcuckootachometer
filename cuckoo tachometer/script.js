@@ -18,10 +18,13 @@
   canvas.width = LOGICAL_WIDTH;
   canvas.height = LOGICAL_HEIGHT;
 
-  // --- Audio Engine (procedural Web Audio SFX) ---
+  // --- Audio Engine (procedural Web Audio SFX + ambient clockwork music) ---
   const audio = {
     ctx: null,
     enabled: true,
+    volume: 0.75,
+    musicTimer: null,
+    musicStep: 0,
     unlock() {
       if (!this.ctx && (window.AudioContext || window.webkitAudioContext)) {
         const AudioCtx = window.AudioContext || window.webkitAudioContext;
@@ -30,6 +33,40 @@
       if (this.ctx && this.ctx.state === "suspended") {
         this.ctx.resume().catch(() => {});
       }
+      this.startMusic();
+    },
+    startMusic() {
+      if (this.musicTimer || !this.ctx) return;
+      const melody = [261.63, 329.63, 392.0, 329.63, 293.66, 349.23, 440.0, 349.23];
+      this.musicTimer = setInterval(() => {
+        if (!this.enabled || !this.ctx || this.ctx.state !== "running" || state.mode === "paused") return;
+        const now = this.ctx.currentTime;
+        const freq = melody[this.musicStep % melody.length];
+        this.musicStep += 1;
+        const osc = this.ctx.createOscillator();
+        const gain = this.ctx.createGain();
+        osc.type = "sine";
+        osc.frequency.setValueAtTime(freq, now);
+        gain.gain.setValueAtTime(0.001, now);
+        gain.gain.exponentialRampToValueAtTime(0.025 * this.volume, now + 0.04);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.55);
+        osc.connect(gain).connect(this.ctx.destination);
+        osc.start(now);
+        osc.stop(now + 0.58);
+      }, 620);
+    },
+    playPendulumTick(isHigh = true) {
+      if (!this.enabled || !this.ctx) return;
+      const now = this.ctx.currentTime;
+      const osc = this.ctx.createOscillator();
+      const gain = this.ctx.createGain();
+      osc.type = "triangle";
+      osc.frequency.setValueAtTime(isHigh ? 740 : 560, now);
+      gain.gain.setValueAtTime(0.03 * this.volume, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.045);
+      osc.connect(gain).connect(this.ctx.destination);
+      osc.start(now);
+      osc.stop(now + 0.05);
     },
     playCuckoo(combo = 1) {
       if (!this.enabled || !this.ctx) return;
@@ -548,6 +585,18 @@
       return;
     }
 
+    if (e.code === "Minus" || e.code === "BracketLeft") {
+      audio.volume = Math.max(0.1, Math.round((audio.volume - 0.15) * 100) / 100);
+      audio.playTick();
+      return;
+    }
+
+    if (e.code === "Equal" || e.code === "BracketRight") {
+      audio.volume = Math.min(1, Math.round((audio.volume + 0.15) * 100) / 100);
+      audio.playTick();
+      return;
+    }
+
     if (e.code === "KeyF" && !e.repeat && state.mode === "playing") {
       audio.unlock();
       state.roomFrictionMode = state.roomFrictionMode === "high" ? "zero" : "high";
@@ -688,6 +737,32 @@
       canvas.style.cursor = hit ? "pointer" : "default";
       return;
     }
+    if (state.mode === "paused") {
+      const cx = LOGICAL_WIDTH / 2;
+      if (pt.x >= cx - 150 && pt.x <= cx + 150) {
+        if (pt.y >= 300 && pt.y <= 346) {
+          togglePause();
+          audio.playTick();
+          return;
+        }
+        if (pt.y >= 360 && pt.y <= 406) {
+          startGame(state.currentLevel);
+          return;
+        }
+        if (pt.y >= 420 && pt.y <= 466) {
+          audio.enabled = !audio.enabled;
+          if (audio.enabled) audio.playTick();
+          return;
+        }
+        if (pt.y >= 480 && pt.y <= 526) {
+          state.mode = "menu";
+          state.menuPanel = "main";
+          audio.playTick();
+          return;
+        }
+      }
+    }
+
     if (state.mode === "playing" || state.mode === "paused") {
       const hit = getHudButtons().find((b) => hitTestButton(pt, b));
       state.hoveredButton = hit ? hit.id : null;
@@ -755,6 +830,32 @@
     if (state.mode === "gameover") {
       startGame(state.currentLevel);
       return;
+    }
+
+    if (state.mode === "paused") {
+      const cx = LOGICAL_WIDTH / 2;
+      if (pt.x >= cx - 150 && pt.x <= cx + 150) {
+        if (pt.y >= 300 && pt.y <= 346) {
+          togglePause();
+          audio.playTick();
+          return;
+        }
+        if (pt.y >= 360 && pt.y <= 406) {
+          startGame(state.currentLevel);
+          return;
+        }
+        if (pt.y >= 420 && pt.y <= 466) {
+          audio.enabled = !audio.enabled;
+          if (audio.enabled) audio.playTick();
+          return;
+        }
+        if (pt.y >= 480 && pt.y <= 526) {
+          state.mode = "menu";
+          state.menuPanel = "main";
+          audio.playTick();
+          return;
+        }
+      }
     }
 
     if (state.mode === "playing" || state.mode === "paused") {
@@ -994,6 +1095,16 @@
     for (const g of state.gears) {
       const speedMult = state.mode === "playing" ? 0.6 + (state.rpm / MAX_RPM) * 2.2 : 0.45;
       g.angle += g.speed * speedMult * dt;
+    }
+
+    // Live ticking pendulum crossing sound during active gameplay
+    if (state.mode === "playing" && state.pendulums[0]) {
+      const p = state.pendulums[0];
+      const prevSin = Math.sin((state.time - dt) * p.freq + p.phase);
+      const currSin = Math.sin(state.time * p.freq + p.phase);
+      if (prevSin * currSin <= 0) {
+        audio.playPendulumTick(currSin >= 0);
+      }
     }
 
     // Drift golden dust motes through attic light shafts
@@ -2638,7 +2749,37 @@
     if (state.mode === "menu") {
       drawMainMenu();
     } else if (state.mode === "paused") {
-      drawOverlayBanner("PAUSED", "Press P or Esc to resume winding", "RESUME (P)");
+      const cx = LOGICAL_WIDTH / 2;
+      ctx.fillStyle = "rgba(12, 8, 6, 0.76)";
+      ctx.fillRect(0, 0, LOGICAL_WIDTH, LOGICAL_HEIGHT);
+
+      ctx.fillStyle = "rgba(28, 17, 10, 0.94)";
+      ctx.strokeStyle = "#f4d27a";
+      ctx.lineWidth = 3;
+      ctx.fillRect(cx - 210, 210, 420, 348);
+      ctx.strokeRect(cx - 210, 210, 420, 348);
+
+      ctx.textAlign = "center";
+      ctx.font = "bold 40px 'Trebuchet MS', sans-serif";
+      ctx.fillStyle = "#f4d27a";
+      ctx.fillText("PAUSED", cx, 268);
+
+      const pBtns = [
+        { label: "RESUME (P)", y: 300 },
+        { label: "RESTART LEVEL", y: 360 },
+        { label: `SOUND: ${audio.enabled ? `ON (${Math.round(audio.volume * 100)}%)` : "MUTED"}`, y: 420 },
+        { label: "MAIN MENU", y: 480 },
+      ];
+      pBtns.forEach((b) => {
+        ctx.fillStyle = "#4d2c1b";
+        ctx.strokeStyle = "#d4a44a";
+        ctx.lineWidth = 2;
+        ctx.fillRect(cx - 150, b.y, 300, 46);
+        ctx.strokeRect(cx - 150, b.y, 300, 46);
+        ctx.font = "bold 18px 'Trebuchet MS', sans-serif";
+        ctx.fillStyle = "#f4d27a";
+        ctx.fillText(b.label, cx, b.y + 30);
+      });
     } else if (state.mode === "victory" && state.currentLevel === 4) {
       const cx = LOGICAL_WIDTH / 2;
       ctx.fillStyle = "rgba(10, 6, 4, 0.84)";
