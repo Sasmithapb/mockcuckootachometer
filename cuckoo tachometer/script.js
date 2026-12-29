@@ -214,7 +214,9 @@
     {
       id: 1,
       title: "The Clockmaker's Apprentice",
-      description: "Learn tachometer and flywheel control.",
+      difficulty: "BEGINNER",
+      diffColor: "#45c486",
+      description: "Learn tachometer revving, braking, and coupled flywheel control.",
       targetWaves: 2,
       movingHazards: false,
       baseWidth: 780,
@@ -222,29 +224,35 @@
     },
     {
       id: 2,
-      title: "The Cuckoo's Final Rhythm",
-      description: "Control flywheel while avoiding moving obstacles.",
+      title: "The Friction Chamber",
+      difficulty: "BEGINNER",
+      diffColor: "#5ec2f2",
+      description: "Master switching between High and Zero Friction [F] to hold targets.",
       targetWaves: 3,
       movingHazards: true,
       baseWidth: 660,
-      hazardSpeed: 720,
+      hazardSpeed: 680,
     },
     {
       id: 3,
-      title: "Brass Pendulum Overdrive",
-      description: "Tighter chime zones and faster spring tension.",
+      title: "The Cuckoo's Trap",
+      difficulty: "ADVANCED",
+      diffColor: "#f59d56",
+      description: "Tighter chime zones and faster oscillating obstacle wedges.",
       targetWaves: 3,
       movingHazards: true,
-      baseWidth: 560,
-      hazardSpeed: 1050,
+      baseWidth: 550,
+      hazardSpeed: 1020,
     },
     {
       id: 4,
-      title: "Grandmaster Horologist",
-      description: "Master dual moving hazards and rapid sequences.",
+      title: "The Final Rhythm",
+      difficulty: "EXPERT",
+      diffColor: "#e05a47",
+      description: "Dual moving hazards, high tension, and peak pendulum timing.",
       targetWaves: 4,
       movingHazards: true,
-      baseWidth: 480,
+      baseWidth: 470,
       hazardSpeed: 1320,
     },
   ];
@@ -1919,22 +1927,29 @@
     ctx.shadowBlur = 0;
     const cx = btn.x + btn.w / 2;
 
-    // Level badge
+    // Level badge & difficulty pill
     ctx.textAlign = "center";
-    ctx.font = "bold 14px 'Trebuchet MS', sans-serif";
+    ctx.font = "bold 12px 'Trebuchet MS', sans-serif";
     ctx.fillStyle = completed ? "#45c486" : unlocked ? "#f4d27a" : "rgba(200, 185, 165, 0.55)";
-    const statusText = completed ? `LEVEL ${lvl.id}  •  CLEARED` : unlocked ? `LEVEL ${lvl.id}` : `LEVEL ${lvl.id}  •  LOCKED`;
-    ctx.fillText(statusText, cx, btn.y + 28);
+    const statusText = completed ? `LEVEL ${lvl.id} • CLEARED` : unlocked ? `LEVEL ${lvl.id}` : `LEVEL ${lvl.id} • LOCKED`;
+    ctx.fillText(statusText, cx, btn.y + 24);
+
+    // Color-coded difficulty indicator badge
+    ctx.fillStyle = unlocked ? lvl.diffColor : "rgba(150, 140, 128, 0.45)";
+    ctx.fillRect(cx - 50, btn.y + 32, 100, 18);
+    ctx.font = "bold 10px 'Trebuchet MS', sans-serif";
+    ctx.fillStyle = "#160e09";
+    ctx.fillText(lvl.difficulty, cx, btn.y + 45);
 
     // Title
-    ctx.font = "bold 18px 'Trebuchet MS', sans-serif";
+    ctx.font = "bold 17px 'Trebuchet MS', sans-serif";
     ctx.fillStyle = unlocked ? "#fff3d6" : "rgba(200, 185, 165, 0.55)";
-    drawWrappedText(lvl.title, cx, btn.y + 62, btn.w - 28, 22);
+    drawWrappedText(lvl.title, cx, btn.y + 74, btn.w - 26, 20);
 
     // Description
-    ctx.font = "14px 'Trebuchet MS', sans-serif";
-    ctx.fillStyle = unlocked ? "rgba(248, 238, 216, 0.8)" : "rgba(180, 165, 145, 0.45)";
-    drawWrappedText(lvl.description, cx, btn.y + 116, btn.w - 28, 18);
+    ctx.font = "13px 'Trebuchet MS', sans-serif";
+    ctx.fillStyle = unlocked ? "rgba(248, 238, 216, 0.82)" : "rgba(180, 165, 145, 0.45)";
+    drawWrappedText(lvl.description, cx, btn.y + 120, btn.w - 26, 17);
 
     // Footer hint
     ctx.font = "bold 13px 'Trebuchet MS', sans-serif";
