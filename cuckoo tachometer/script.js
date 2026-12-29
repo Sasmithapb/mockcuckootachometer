@@ -197,6 +197,8 @@
     level1HadWarning: false,
     level1StableBanner: 0,
     level2SwitchTimer: 7,
+    level2Timer: 60,
+    level2Duration: 60,
     lastEarnedStars: 3,
   };
 
@@ -413,6 +415,8 @@
     state.level1Timer = state.level1Duration;
     state.level1HadWarning = false;
     state.level1StableBanner = 0;
+    state.level2SwitchTimer = 7;
+    state.level2Timer = state.level2Duration;
     generateWaveSequence();
     audio.playTick();
   }
@@ -867,8 +871,12 @@
         }
       }
 
-      // Level 2: Alternating High Friction <-> Zero Friction chamber cycle
+      // Level 2: 60s survival + alternating friction + increased speed instability
       if (state.currentLevel === 2 && state.mode === "playing") {
+        // Subtle mechanical instability pulse pushes shaft RPM slightly faster over time
+        const wobble = Math.sin(state.time * 2.4) * 340 + Math.cos(state.time * 5.1) * 180;
+        state.rpm = Math.max(0, Math.min(MAX_RPM, state.rpm + (260 + wobble) * dt));
+
         state.level2SwitchTimer -= dt;
         if (state.level2SwitchTimer <= 0) {
           state.level2SwitchTimer = 7;
@@ -882,6 +890,11 @@
             isZero ? "#5ec2f2" : "#f59d56"
           );
           audio.playTick();
+        }
+
+        state.level2Timer = Math.max(0, state.level2Timer - dt);
+        if (state.level2Timer <= 0) {
+          completeCurrentLevel();
         }
       }
     } else {
@@ -1930,6 +1943,33 @@
         ctx.fillRect(444, 96, 392 * (1 - timerRatio), 7);
       }
 
+      // Level 2: 60s survival timer & chamber state banner
+      if (state.currentLevel === 2) {
+        const timerRatio = Math.max(0, state.level2Timer / state.level2Duration);
+        const isZero = state.roomFrictionMode === "zero";
+        ctx.fillStyle = "rgba(28, 17, 10, 0.9)";
+        ctx.strokeStyle = state.mechanical.isRedline ? "#ff4d38" : isZero ? "#5ec2f2" : "#f59d56";
+        ctx.lineWidth = 2;
+        ctx.fillRect(420, 20, 440, 46);
+        ctx.strokeRect(420, 20, 440, 46);
+
+        ctx.textAlign = "center";
+        ctx.font = "bold 15px 'Trebuchet MS', sans-serif";
+        ctx.fillStyle = state.mechanical.isRedline ? "#ff6b57" : isZero ? "#5ec2f2" : "#f59d56";
+        ctx.fillText(
+          state.mechanical.isRedline
+            ? `REDLINE WARNING! BRAKE NOW (${state.level2Timer.toFixed(1)}s)`
+            : `${isZero ? "ZERO FRICTION" : "HIGH FRICTION"} • ${state.level2Timer.toFixed(1)}s (next ${state.level2SwitchTimer.toFixed(0)}s)`,
+          LOGICAL_WIDTH / 2,
+          42
+        );
+
+        ctx.fillStyle = "rgba(0,0,0,0.5)";
+        ctx.fillRect(444, 52, 392, 7);
+        ctx.fillStyle = state.mechanical.isRedline ? "#ff4d38" : isZero ? "#5ec2f2" : "#f59d56";
+        ctx.fillRect(444, 52, 392 * (1 - timerRatio), 7);
+      }
+
       // Level 1 interactive tutorial strip (top center)
       if (state.currentLevel === 1 && state.tutorialStep < 3) {
         const steps = [
@@ -2315,7 +2355,9 @@
       ctx.font = "16px 'Trebuchet MS', sans-serif";
       ctx.fillStyle = "rgba(248, 238, 216, 0.8)";
       ctx.fillText(
-        lvl.id < LEVELS.length
+        lvl.id === 2
+          ? "The Friction Chamber is Mastered! Level 3 Unlocked!"
+          : lvl.id < LEVELS.length
           ? `Level ${nextId} (${LEVELS[nextId - 1].title}) Unlocked!`
           : "All 4 Clockwork Levels Mastered!",
         cx,
