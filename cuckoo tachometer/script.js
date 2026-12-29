@@ -2429,6 +2429,67 @@
     ctx.restore();
   }
 
+  // --- Level 4 Grand Final Arena: The Final Rhythm ---
+  function drawLevel4FinalArena() {
+    ctx.save();
+
+    // Dramatic crimson-amber twilight backdrop
+    const grad = ctx.createRadialGradient(DIAL.x, DIAL.y - 40, 80, DIAL.x, DIAL.y, 760);
+    grad.addColorStop(0, "rgba(255, 198, 92, 0.22)");
+    grad.addColorStop(0.55, "rgba(74, 22, 16, 0.34)");
+    grad.addColorStop(1, "rgba(18, 6, 6, 0.56)");
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, LOGICAL_WIDTH, LOGICAL_HEIGHT);
+
+    // Massive rotating cathedral brass gears framing the arena
+    const drawMassiveGear = (gx, gy, gr, teeth, speed) => {
+      ctx.save();
+      ctx.translate(gx, gy);
+      ctx.rotate(state.time * speed);
+      ctx.fillStyle = "rgba(176, 122, 38, 0.24)";
+      ctx.strokeStyle = "rgba(244, 210, 122, 0.34)";
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      for (let i = 0; i < teeth; i++) {
+        const a0 = (i / teeth) * Math.PI * 2;
+        const a1 = ((i + 0.32) / teeth) * Math.PI * 2;
+        const a2 = ((i + 0.52) / teeth) * Math.PI * 2;
+        const a3 = ((i + 0.84) / teeth) * Math.PI * 2;
+        const rIn = gr * 0.88;
+        if (i === 0) ctx.moveTo(Math.cos(a0) * rIn, Math.sin(a0) * rIn);
+        else ctx.lineTo(Math.cos(a0) * rIn, Math.sin(a0) * rIn);
+        ctx.lineTo(Math.cos(a1) * gr, Math.sin(a1) * gr);
+        ctx.lineTo(Math.cos(a2) * gr, Math.sin(a2) * gr);
+        ctx.lineTo(Math.cos(a3) * rIn, Math.sin(a3) * rIn);
+      }
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+    };
+    drawMassiveGear(120, 390, 260, 20, 0.24);
+    drawMassiveGear(1160, 390, 260, 20, -0.24);
+
+    // Sweeping dramatic golden spotlights
+    const sweep = Math.sin(state.time * 0.7) * 180;
+    const beam = ctx.createLinearGradient(DIAL.x, 0, DIAL.x + sweep, 720);
+    beam.addColorStop(0, "rgba(255, 224, 130, 0.18)");
+    beam.addColorStop(1, "rgba(255, 180, 70, 0)");
+    ctx.fillStyle = beam;
+    ctx.beginPath();
+    ctx.moveTo(DIAL.x - 90, 0);
+    ctx.lineTo(DIAL.x + 90, 0);
+    ctx.lineTo(DIAL.x + sweep + 260, 720);
+    ctx.lineTo(DIAL.x + sweep - 260, 720);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.restore();
+
+    // Reuse moving cuckoo weights & pathways inside the final arena
+    drawLevel3TrapEnvironment();
+  }
+
   // --- Draw Function ---
   function draw() {
     ctx.save();
@@ -2445,6 +2506,8 @@
     // Distinct Level 3 trap atmosphere: twilight tint, weights, chains, chairs & pathways
     if (state.currentLevel === 3 && state.mode !== "menu") {
       drawLevel3TrapEnvironment();
+    } else if (state.currentLevel === 4 && state.mode !== "menu") {
+      drawLevel4FinalArena();
     }
 
     // Swinging antique brass pendulums behind the tachometer
