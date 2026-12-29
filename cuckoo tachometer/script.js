@@ -161,6 +161,15 @@
     selectedLevelId: 1,
     currentLevel: 1,
     progress: { unlockedLevel: 1, completed: [] },
+    mechanical: {
+      shaftRpm: 0,
+      shaftAngle: 0,
+      counterShaftRpm: 0,
+      counterShaftAngle: 0,
+      chimeStrike: 0,
+      flywheelA: { x: 255, y: 405, r: 72, rpm: 0, angle: 0, ratio: 0.82, label: "FW-A", color: "#d4a44a" },
+      flywheelB: { x: 1025, y: 405, r: 62, rpm: 0, angle: 0, ratio: -0.64, label: "FW-B", color: "#c97442" },
+    },
   };
 
   try {
@@ -390,6 +399,7 @@
       state.sequenceIndex += 1;
       state.cuckooPop = 1;
       state.cuckooLabel = isPerfect ? "CUCKOO!" : "CHIME!";
+      state.mechanical.chimeStrike = 1;
       state.springTime = Math.min(state.maxSpringTime, state.springTime + 2.8);
 
       const angle = rpmToAngle(state.rpm);
@@ -669,9 +679,38 @@
 
   canvas.addEventListener("contextmenu", (e) => e.preventDefault());
 
+  // --- Reusable Mechanical Tachometer Update ---
+  function updateMechanicalSystem(dt) {
+    const mech = state.mechanical;
+    // Coupled main shaft follows live tachometer RPM smoothly
+    mech.shaftRpm += (state.rpm - mech.shaftRpm) * Math.min(1, dt * 8);
+    // Counter-shaft lags slightly behind main shaft via coupling ratio
+    const targetCounter = mech.shaftRpm * 0.78;
+    mech.counterShaftRpm += (targetCounter - mech.counterShaftRpm) * Math.min(1, dt * 5.2);
+
+    // Integrate smooth shaft rotation angles (scaled to visually crisp rad/s)
+    mech.shaftAngle += (mech.shaftRpm / 900) * dt;
+    mech.counterShaftAngle -= (mech.counterShaftRpm / 900) * dt;
+
+    // Both flywheels respond to shaft speed changes with distinct rotational inertia
+    const fwA = mech.flywheelA;
+    const fwB = mech.flywheelB;
+    const targetA = mech.shaftRpm * Math.abs(fwA.ratio);
+    const targetB = mech.counterShaftRpm * Math.abs(fwB.ratio);
+    fwA.rpm += (targetA - fwA.rpm) * Math.min(1, dt * 4.2);
+    fwB.rpm += (targetB - fwB.rpm) * Math.min(1, dt * 3.1);
+    fwA.angle += (fwA.rpm / 750) * Math.sign(fwA.ratio) * dt;
+    fwB.angle += (fwB.rpm / 750) * Math.sign(fwB.ratio) * dt;
+
+    if (mech.chimeStrike > 0) {
+      mech.chimeStrike = Math.max(0, mech.chimeStrike - dt * 2.4);
+    }
+  }
+
   // --- Update Function ---
   function update(dt) {
     state.time += dt;
+    updateMechanicalSystem(dt);
 
     // Background gears always gently rotate
     for (const g of state.gears) {
@@ -1320,15 +1359,166 @@
     ctx.fill();
   }
 
+  // --- Reusable Mechanical Tachometer Drawing Functions ---
+  function drawCoupledShafts() {
+    const mech = state.mechanical;
+    const fwA = mech.flywheelA;
+    const fwB = mech.flywheelB;
+    const cy = DIAL.y + 13;
+
+    ctx.save();
+    // Primary shaft rod linking Flywheel A to central controller
+    const gradA = ctx.createLinearGradient(0, cy - 10, 0, cy + 10);
+    gradA.addColorStop(0, "#4a2e16");
+    gradA.addColorStop(0.45, "#f0c869");
+    gradA.addColorStop(1, "#3d230e");
+    ctx.fillStyle = gradA;
+    ctx.fillRect(fwA.x, cy - 9, DIAL.x - fwA.x, 18);
+
+    // Secondary counter-shaft linking central controller to Flywheel B
+    const gradB = ctx.createLinearGradient(0, cy - 8, 0, cy + 8);
+    gradB.addColorStop(0, "#422012");
+    gradB.addColorStop(0.45, "#e08d58");
+    gradB.addColorStop(1, "#30160b");
+    ctx.fillStyle = gradB;
+    ctx.fillRect(DIAL.x, cy - 7, fwB.x - DIAL.x, 14);
+
+    // Animated collar marks showing shaft rotation speed
+    const offsetA = ((mech.shaftAngle * 24) % 28 + 28) % 28;
+    ctx.fillStyle = "rgba(38, 22, 10, 0.55)";
+    for (let x = fwA.x + offsetA; x < DIAL.x - 180; x += 28) {
+      ctx.fillRect(x, cy - 9, 4, 18);
+    }
+
+    const offsetB = ((mech.counterShaftAngle * 24) % 26 + 26) % 26;
+    for (let x = DIAL.x + 180 + offsetB; x < fwB.x; x += 26) {
+      ctx.fillRect(x, cy - 7, 4, 14);
+    }
+    ctx.restore();
+  }
+
+  function drawFlywheel(fw) {
+    ctx.save();
+    ctx.translate(fw.x, fw.y);
+
+    // Outer brass/copper housing ring
+    ctx.beginPath();
+    ctx.arc(0, 0, fw.r + 8, 0, Math.PI * 2);
+    ctx.fillStyle = "rgba(24, 14, 8, 0.85)";
+    ctx.fill();
+    ctx.lineWidth = 4;
+    ctx.strokeStyle = fw.color;
+    ctx.stroke();
+
+    // Rotating flywheel body
+    ctx.save();
+    ctx.rotate(fw.angle);
+
+    // Weighted rim
+    ctx.beginPath();
+    ctx.arc(0, 0, fw.r, 0, Math.PI * 2);
+    ctx.lineWidth = 14;
+    ctx.strokeStyle = fw.color;
+    ctx.stroke();
+
+    // 6 radial spokes
+    ctx.lineWidth = 6;
+    ctx.strokeStyle = "rgba(248, 238, 216, 0.45)";
+    for (let i = 0; i < 6; i++) {
+      const a = (i * Math.PI) / 3;
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.lineTo(Math.cos(a) * (fw.r - 8), Math.sin(a) * (fw.r - 8));
+      ctx.stroke();
+    }
+
+    // Balance rivet dot
+    ctx.beginPath();
+    ctx.arc(fw.r - 2, 0, 5, 0, Math.PI * 2);
+    ctx.fillStyle = "#fff3cf";
+    ctx.fill();
+    ctx.restore();
+
+    // Center hub cap
+    ctx.beginPath();
+    ctx.arc(0, 0, 16, 0, Math.PI * 2);
+    ctx.fillStyle = "#3b2216";
+    ctx.fill();
+    ctx.lineWidth = 3;
+    ctx.strokeStyle = "#f4d27a";
+    ctx.stroke();
+
+    // Live RPM badge below flywheel
+    ctx.textAlign = "center";
+    ctx.font = "bold 12px 'Trebuchet MS', sans-serif";
+    ctx.fillStyle = "#f4d27a";
+    ctx.fillText(fw.label, 0, fw.r + 28);
+    ctx.font = "bold 13px 'Trebuchet MS', sans-serif";
+    ctx.fillStyle = getStatusColor(Math.min(1, fw.rpm / (MAX_RPM * 0.78)));
+    ctx.fillText(`${Math.round(fw.rpm)} RPM`, 0, fw.r + 45);
+
+    ctx.restore();
+  }
+
+  function drawCentralController() {
+    const cx = DIAL.x;
+    const cy = DIAL.y + DIAL.radius + 36;
+    ctx.save();
+    ctx.fillStyle = "#3b2216";
+    ctx.strokeStyle = "#d4a44a";
+    ctx.lineWidth = 3;
+    ctx.fillRect(cx - 56, cy - 16, 112, 32);
+    ctx.strokeRect(cx - 56, cy - 16, 112, 32);
+
+    ctx.textAlign = "center";
+    ctx.font = "bold 11px 'Trebuchet MS', sans-serif";
+    ctx.fillStyle = "#f4d27a";
+    ctx.fillText("CONTROLLER", cx, cy + 4);
+    ctx.restore();
+  }
+
+  function drawChimeBell() {
+    const bx = DIAL.x + 112;
+    const by = DIAL.y - DIAL.radius - 16;
+    const swing = Math.sin(state.time * 32) * state.mechanical.chimeStrike * 0.28;
+
+    ctx.save();
+    ctx.translate(bx, by);
+    ctx.rotate(swing);
+
+    // Brass bell dome
+    const bellGrad = ctx.createRadialGradient(-6, -6, 2, 0, 0, 22);
+    bellGrad.addColorStop(0, "#fff0b3");
+    bellGrad.addColorStop(0.6, "#d4a44a");
+    bellGrad.addColorStop(1, "#6b4719");
+    ctx.beginPath();
+    ctx.arc(0, 0, 18, Math.PI, 0);
+    ctx.lineTo(22, 16);
+    ctx.lineTo(-22, 16);
+    ctx.closePath();
+    ctx.fillStyle = bellGrad;
+    ctx.fill();
+    ctx.strokeStyle = "#f4d27a";
+    ctx.lineWidth = 2;
+    ctx.stroke();
+
+    // Clapper
+    ctx.beginPath();
+    ctx.arc(0, 19, 5, 0, Math.PI * 2);
+    ctx.fillStyle = "#4d2c1b";
+    ctx.fill();
+    ctx.restore();
+  }
+
   function drawHUD() {
     const levelCfg = LEVELS.find((l) => l.id === state.currentLevel) || LEVELS[0];
     const rpmRatio = Math.max(0, Math.min(1, state.rpm / MAX_RPM));
     const redlineColor = getStatusColor(rpmRatio);
 
     // Live derived mechanical variables
-    const shaftSpeed = Math.round(state.rpm);
-    const flywheelARpm = Math.round(state.rpm * 0.72 + Math.sin(state.time * 4) * 12);
-    const flywheelBRpm = Math.round(state.rpm * 0.54 - Math.sin(state.time * 3.1) * 10);
+    const shaftSpeed = Math.round(state.mechanical.shaftRpm);
+    const flywheelARpm = Math.round(state.mechanical.flywheelA.rpm);
+    const flywheelBRpm = Math.round(state.mechanical.flywheelB.rpm);
     const frictionLoad = Math.min(1, rpmRatio * 0.75 + (state.currentLevel - 1) * 0.14);
     const frictionState = frictionLoad >= 0.85 ? "HIGH" : frictionLoad >= 0.58 ? "NORMAL" : "LOW";
     const frictionColor = getStatusColor(frictionLoad);
@@ -1766,8 +1956,15 @@
     // Warm golden sunbeams, dust motes & vignette
     drawWarmLighting();
 
+    // Coupled shafts, flywheels, central controller & chime bell
+    drawCoupledShafts();
+    drawFlywheel(state.mechanical.flywheelA);
+    drawFlywheel(state.mechanical.flywheelB);
+
     // Main tachometer dial
     drawDial();
+    drawCentralController();
+    drawChimeBell();
 
     // Particles
     for (const p of state.particles) {
