@@ -202,6 +202,9 @@
     level3Timer: 75,
     level3Duration: 75,
     level3SwitchTimer: 8,
+    level4Timer: 90,
+    level4Duration: 90,
+    level4SwitchTimer: 7.5,
     lastEarnedStars: 3,
   };
 
@@ -422,6 +425,8 @@
     state.level2Timer = state.level2Duration;
     state.level3Timer = state.level3Duration;
     state.level3SwitchTimer = 8;
+    state.level4Timer = state.level4Duration;
+    state.level4SwitchTimer = 7.5;
     generateWaveSequence();
     audio.playTick();
   }
@@ -926,6 +931,35 @@
 
         state.level3Timer = Math.max(0, state.level3Timer - dt);
         if (state.level3Timer <= 0) {
+          completeCurrentLevel();
+        }
+      }
+
+      // Level 4: Grand 90s final challenge combining every mechanic with progressive escalation
+      if (state.currentLevel === 4 && state.mode === "playing") {
+        const progress = 1 - state.level4Timer / state.level4Duration;
+        const wobble =
+          Math.sin(state.time * (3.0 + progress * 1.4)) * (420 + progress * 200) +
+          Math.cos(state.time * 6.2) * 230;
+        state.rpm = Math.max(0, Math.min(MAX_RPM, state.rpm + (320 + progress * 280 + wobble) * dt));
+
+        state.level4SwitchTimer -= dt;
+        if (state.level4SwitchTimer <= 0) {
+          state.level4SwitchTimer = Math.max(3.8, 7.5 - progress * 3.7);
+          state.roomFrictionMode = state.roomFrictionMode === "high" ? "zero" : "high";
+          state.roomFlash = 1;
+          const isZero = state.roomFrictionMode === "zero";
+          spawnFloatingText(
+            DIAL.x,
+            DIAL.y - 115,
+            isZero ? "FINAL: ZERO FRICTION!" : "FINAL: HIGH FRICTION!",
+            isZero ? "#5ec2f2" : "#f59d56"
+          );
+          audio.playTick();
+        }
+
+        state.level4Timer = Math.max(0, state.level4Timer - dt);
+        if (state.level4Timer <= 0) {
           completeCurrentLevel();
         }
       }
@@ -1973,6 +2007,33 @@
         ctx.fillRect(444, 96, 392, 7);
         ctx.fillStyle = state.mechanical.isRedline ? "#ff4d38" : "#45c486";
         ctx.fillRect(444, 96, 392 * (1 - timerRatio), 7);
+      }
+
+      // Level 4: 90s grand finale timer banner
+      if (state.currentLevel === 4) {
+        const timerRatio = Math.max(0, state.level4Timer / state.level4Duration);
+        const isZero = state.roomFrictionMode === "zero";
+        ctx.fillStyle = "rgba(38, 12, 12, 0.92)";
+        ctx.strokeStyle = state.mechanical.isRedline ? "#ff4d38" : "#f4d27a";
+        ctx.lineWidth = 2.5;
+        ctx.fillRect(410, 20, 460, 46);
+        ctx.strokeRect(410, 20, 460, 46);
+
+        ctx.textAlign = "center";
+        ctx.font = "bold 15px 'Trebuchet MS', sans-serif";
+        ctx.fillStyle = state.mechanical.isRedline ? "#ff6b57" : "#f4d27a";
+        ctx.fillText(
+          state.mechanical.isRedline
+            ? `FINAL REDLINE! BRAKE NOW (${state.level4Timer.toFixed(1)}s)`
+            : `THE FINAL RHYTHM • ${state.level4Timer.toFixed(1)}s (${isZero ? "ZERO" : "HIGH"} FRICTION)`,
+          LOGICAL_WIDTH / 2,
+          42
+        );
+
+        ctx.fillStyle = "rgba(0,0,0,0.55)";
+        ctx.fillRect(434, 52, 412, 7);
+        ctx.fillStyle = state.mechanical.isRedline ? "#ff4d38" : "#f4d27a";
+        ctx.fillRect(434, 52, 412 * (1 - timerRatio), 7);
       }
 
       // Level 3: 75s survival timer banner
