@@ -156,8 +156,11 @@
       twinkle: Math.random() * Math.PI * 2,
     })),
     hitFeedback: null, // { text, color, timer }
-    menuPanel: "main", // main | howto | controls
+    menuPanel: "main", // main | levels | howto | controls
     hoveredButton: null,
+    selectedLevelId: 1,
+    currentLevel: 1,
+    progress: { unlockedLevel: 1, completed: [] },
   };
 
   try {
@@ -174,6 +177,71 @@
   };
 
   const CHIME_COLORS = ["#45c486", "#f4d27a", "#5ec2f2", "#f59d56", "#c68bf2"];
+
+  const PROGRESS_KEY = "cuckoo_tachometer_progress";
+
+  const LEVELS = [
+    {
+      id: 1,
+      title: "The Clockmaker's Apprentice",
+      description: "Learn tachometer and flywheel control.",
+      targetWaves: 2,
+      movingHazards: false,
+      baseWidth: 780,
+      hazardSpeed: 0,
+    },
+    {
+      id: 2,
+      title: "The Cuckoo's Final Rhythm",
+      description: "Control flywheel while avoiding moving obstacles.",
+      targetWaves: 3,
+      movingHazards: true,
+      baseWidth: 660,
+      hazardSpeed: 720,
+    },
+    {
+      id: 3,
+      title: "Brass Pendulum Overdrive",
+      description: "Tighter chime zones and faster spring tension.",
+      targetWaves: 3,
+      movingHazards: true,
+      baseWidth: 560,
+      hazardSpeed: 1050,
+    },
+    {
+      id: 4,
+      title: "Grandmaster Horologist",
+      description: "Master dual moving hazards and rapid sequences.",
+      targetWaves: 4,
+      movingHazards: true,
+      baseWidth: 480,
+      hazardSpeed: 1320,
+    },
+  ];
+
+  function loadProgress() {
+    try {
+      const raw = localStorage.getItem(PROGRESS_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        return {
+          unlockedLevel: Math.max(1, Math.min(LEVELS.length, Number(parsed.unlockedLevel) || 1)),
+          completed: Array.isArray(parsed.completed) ? parsed.completed : [],
+        };
+      }
+    } catch {
+      // Ignore storage errors
+    }
+    return { unlockedLevel: 1, completed: [] };
+  }
+
+  function saveProgress() {
+    try {
+      localStorage.setItem(PROGRESS_KEY, JSON.stringify(state.progress));
+    } catch {
+      // Ignore storage errors
+    }
+  }
 
   // --- Helpers ---
   function rpmToAngle(rpm) {
@@ -214,9 +282,13 @@
     state.shakeIntensity = Math.max(state.shakeIntensity, intensity);
   }
 
+  state.progress = loadProgress();
+  state.selectedLevelId = 1;
+
   function generateWaveSequence() {
+    const levelCfg = LEVELS.find((l) => l.id === state.currentLevel) || LEVELS[0];
     const count = Math.min(3 + Math.floor((state.wave - 1) / 2), 6);
-    const width = Math.max(360, 740 - (state.wave - 1) * 45);
+    const width = Math.max(340, levelCfg.baseWidth - (state.wave - 1) * 40);
     state.targetWidth = width;
     state.sequence = [];
     state.sequenceIndex = 0;
@@ -237,24 +309,26 @@
       });
     }
 
-    // Add redline/hazard wedges starting at wave 2
+    // Add static or moving obstacle hazard wedges depending on the level
     state.hazardZones = [];
-    const hazardCount = Math.min(Math.floor(state.wave / 2), 2);
+    const hazardCount = levelCfg.id >= 4 ? 2 : levelCfg.id >= 2 ? 1 : 0;
     for (let i = 0; i < hazardCount; i++) {
-      const target = state.sequence[i];
-      const hzRpm = target ? (target.rpm > 4500 ? target.rpm - 1700 : target.rpm + 1700) : 6500;
+      const center = 2000 + i * 3200 + Math.random() * 900;
       state.hazardZones.push({
-        start: Math.max(500, hzRpm - 280),
-        end: Math.min(7700, hzRpm + 280),
+        start: Math.max(600, center - 280),
+        end: Math.min(7600, center + 280),
+        speed: levelCfg.movingHazards ? (i % 2 === 0 ? 1 : -1) * levelCfg.hazardSpeed : 0,
       });
     }
 
-    state.maxSpringTime = Math.max(18, 30 - (state.wave - 1) * 1.2);
+    state.maxSpringTime = Math.max(18, 30 - (state.currentLevel - 1) * 2.5 - (state.wave - 1) * 1.1);
     state.springTime = state.maxSpringTime;
   }
 
-  function startGame() {
+  function startGame(levelId = state.selectedLevelId || 1) {
     audio.unlock();
+    state.currentLevel = levelId;
+    state.selectedLevelId = levelId;
     state.mode = "playing";
     state.score = 0;
     state.combo = 0;
@@ -326,6 +400,28 @@
       audio.playCuckoo(state.combo);
 
       if (state.sequenceIndex >= state.sequence.length) {
+        const levelCfg = LEVELS.find((l) => l.id === state.currentLevel) || LEVELS[0];
+        if (state.wave >= levelCfg.targetWaves) {
+          // Mark level completed and unlock the next level
+          if (!state.progress.completed.includes(levelCfg.id)) {
+            state.progress.completed.push(levelCfg.id);
+          }
+          if (state.progress.unlockedLevel <= levelCfg.id && levelCfg.id < LEVELS.length) {
+            state.progress.unlockedLevel = levelCfg.id + 1;
+            state.selectedLevelId = levelCfg.id + 1;
+          }
+          saveProgress();
+          audio.playWaveClear();
+          state.mode = "menu";
+          state.menuPanel = "levels";
+          spawnFloatingText(
+            DIAL.x,
+            DIAL.y - 100,
+            levelCfg.id < LEVELS.length ? `LEVEL ${levelCfg.id + 1} UNLOCKED!` : "ALL LEVELS CLEARED!",
+            "#f4d27a"
+          );
+          return;
+        }
         state.wave += 1;
         state.score += 400;
         spawnFloatingText(DIAL.x, DIAL.y - 120, `WAVE ${state.wave}!`, "#f4d27a");
@@ -414,8 +510,8 @@
   }
 
   function getMenuButtons() {
+    const cx = LOGICAL_WIDTH / 2;
     if (state.menuPanel === "main") {
-      const cx = LOGICAL_WIDTH / 2;
       return [
         { id: "play", label: "PLAY", x: cx - 150, y: 318, w: 300, h: 58, primary: true },
         { id: "howto", label: "HOW TO PLAY", x: cx - 150, y: 390, w: 300, h: 50 },
@@ -430,8 +526,35 @@
         },
       ];
     }
+    if (state.menuPanel === "levels") {
+      const cardW = 248;
+      const cardH = 195;
+      const gap = 22;
+      const totalW = LEVELS.length * cardW + (LEVELS.length - 1) * gap;
+      const startX = cx - totalW / 2;
+      const cards = LEVELS.map((lvl, idx) => ({
+        id: `level-${lvl.id}`,
+        levelId: lvl.id,
+        x: startX + idx * (cardW + gap),
+        y: 292,
+        w: cardW,
+        h: cardH,
+        isCard: true,
+      }));
+      cards.push({ id: "back", label: "BACK", x: cx - 235, y: 518, w: 200, h: 52 });
+      cards.push({
+        id: "start-selected",
+        label: `PLAY LEVEL ${state.selectedLevelId}`,
+        x: cx - 10,
+        y: 518,
+        w: 245,
+        h: 52,
+        primary: true,
+      });
+      return cards;
+    }
     // Back button for How to Play / Controls panels
-    return [{ id: "back", label: "BACK", x: LOGICAL_WIDTH / 2 - 110, y: 526, w: 220, h: 50, primary: true }];
+    return [{ id: "back", label: "BACK", x: cx - 110, y: 526, w: 220, h: 50, primary: true }];
   }
 
   function hitTestButton(pt, btn) {
@@ -458,7 +581,8 @@
       const hit = getMenuButtons().find((b) => hitTestButton(pt, b));
       if (!hit) return;
       if (hit.id === "play") {
-        startGame();
+        state.menuPanel = "levels";
+        audio.playTick();
       } else if (hit.id === "howto") {
         state.menuPanel = "howto";
         audio.playTick();
@@ -471,6 +595,17 @@
       } else if (hit.id === "back") {
         state.menuPanel = "main";
         audio.playTick();
+      } else if (hit.isCard) {
+        if (hit.levelId <= state.progress.unlockedLevel) {
+          state.selectedLevelId = hit.levelId;
+          audio.playTick();
+        } else {
+          audio.playMiss();
+        }
+      } else if (hit.id === "start-selected") {
+        if (state.selectedLevelId <= state.progress.unlockedLevel) {
+          startGame(state.selectedLevelId);
+        }
       }
       return;
     }
@@ -596,6 +731,24 @@
       // Redline penalty tick if held too hard
       if (Math.random() < dt * 2.5) {
         triggerShake(0.08, 4);
+      }
+    }
+
+    // Move oscillating obstacle hazards on Level 2+
+    for (const hz of state.hazardZones) {
+      if (!hz.speed) continue;
+      hz.start += hz.speed * dt;
+      hz.end += hz.speed * dt;
+      if (hz.start < 500) {
+        const shift = 500 - hz.start;
+        hz.start += shift;
+        hz.end += shift;
+        hz.speed = Math.abs(hz.speed);
+      } else if (hz.end > 7700) {
+        const shift = hz.end - 7700;
+        hz.start -= shift;
+        hz.end -= shift;
+        hz.speed = -Math.abs(hz.speed);
       }
     }
 
@@ -1264,6 +1417,104 @@
     ctx.restore();
   }
 
+  function drawWrappedText(text, x, y, maxWidth, lineHeight) {
+    const words = text.split(" ");
+    let line = "";
+    let cy = y;
+    for (let i = 0; i < words.length; i++) {
+      const test = line ? `${line} ${words[i]}` : words[i];
+      if (ctx.measureText(test).width > maxWidth && line) {
+        ctx.fillText(line, x, cy);
+        line = words[i];
+        cy += lineHeight;
+      } else {
+        line = test;
+      }
+    }
+    if (line) ctx.fillText(line, x, cy);
+  }
+
+  function drawLevelCard(btn) {
+    const lvl = LEVELS.find((l) => l.id === btn.levelId);
+    if (!lvl) return;
+
+    const unlocked = lvl.id <= state.progress.unlockedLevel;
+    const completed = state.progress.completed.includes(lvl.id);
+    const selected = state.selectedLevelId === lvl.id;
+    const hovered = state.hoveredButton === btn.id;
+    const lift = hovered && unlocked ? -5 : 0;
+
+    ctx.save();
+    ctx.translate(0, lift);
+
+    if (selected && unlocked) {
+      ctx.shadowColor = "rgba(244, 210, 122, 0.52)";
+      ctx.shadowBlur = 22;
+    } else if (hovered && unlocked) {
+      ctx.shadowColor = "rgba(212, 164, 74, 0.35)";
+      ctx.shadowBlur = 14;
+    }
+
+    const grad = ctx.createLinearGradient(btn.x, btn.y, btn.x, btn.y + btn.h);
+    if (!unlocked) {
+      grad.addColorStop(0, "rgba(28, 22, 18, 0.88)");
+      grad.addColorStop(1, "rgba(16, 12, 9, 0.94)");
+    } else if (selected) {
+      grad.addColorStop(0, "rgba(92, 54, 24, 0.96)");
+      grad.addColorStop(1, "rgba(42, 23, 10, 0.98)");
+    } else {
+      grad.addColorStop(0, "rgba(58, 34, 19, 0.94)");
+      grad.addColorStop(1, "rgba(28, 16, 9, 0.96)");
+    }
+
+    ctx.fillStyle = grad;
+    ctx.strokeStyle = !unlocked
+      ? "rgba(140, 120, 96, 0.35)"
+      : selected
+      ? "#fae092"
+      : hovered
+      ? "#f4d27a"
+      : "rgba(212, 164, 74, 0.55)";
+    ctx.lineWidth = selected ? 3.5 : 2;
+    ctx.fillRect(btn.x, btn.y, btn.w, btn.h);
+    ctx.strokeRect(btn.x, btn.y, btn.w, btn.h);
+
+    ctx.shadowBlur = 0;
+    const cx = btn.x + btn.w / 2;
+
+    // Level badge
+    ctx.textAlign = "center";
+    ctx.font = "bold 14px 'Trebuchet MS', sans-serif";
+    ctx.fillStyle = completed ? "#45c486" : unlocked ? "#f4d27a" : "rgba(200, 185, 165, 0.55)";
+    const statusText = completed ? `LEVEL ${lvl.id}  •  CLEARED` : unlocked ? `LEVEL ${lvl.id}` : `LEVEL ${lvl.id}  •  LOCKED`;
+    ctx.fillText(statusText, cx, btn.y + 28);
+
+    // Title
+    ctx.font = "bold 18px 'Trebuchet MS', sans-serif";
+    ctx.fillStyle = unlocked ? "#fff3d6" : "rgba(200, 185, 165, 0.55)";
+    drawWrappedText(lvl.title, cx, btn.y + 62, btn.w - 28, 22);
+
+    // Description
+    ctx.font = "14px 'Trebuchet MS', sans-serif";
+    ctx.fillStyle = unlocked ? "rgba(248, 238, 216, 0.8)" : "rgba(180, 165, 145, 0.45)";
+    drawWrappedText(lvl.description, cx, btn.y + 116, btn.w - 28, 18);
+
+    // Footer hint
+    ctx.font = "bold 13px 'Trebuchet MS', sans-serif";
+    ctx.fillStyle = !unlocked
+      ? "#d96b59"
+      : selected
+      ? "#45c486"
+      : "rgba(244, 210, 122, 0.78)";
+    ctx.fillText(
+      !unlocked ? `Complete Level ${lvl.id - 1}` : selected ? "SELECTED" : "Click to Select",
+      cx,
+      btn.y + btn.h - 20
+    );
+
+    ctx.restore();
+  }
+
   function drawMainMenu() {
     const cx = LOGICAL_WIDTH / 2;
 
@@ -1271,11 +1522,12 @@
     ctx.fillStyle = "rgba(12, 7, 4, 0.68)";
     ctx.fillRect(0, 0, LOGICAL_WIDTH, LOGICAL_HEIGHT);
 
-    // Ornate framing panel
-    const panelX = cx - 290;
-    const panelY = 122;
-    const panelW = 580;
+    // Ornate framing panel (wider for the 4 level cards)
+    const isLevels = state.menuPanel === "levels";
+    const panelW = isLevels ? 1136 : 580;
     const panelH = 496;
+    const panelX = cx - panelW / 2;
+    const panelY = 122;
     ctx.fillStyle = "rgba(28, 17, 10, 0.86)";
     ctx.strokeStyle = "#d4a44a";
     ctx.lineWidth = 3;
@@ -1291,18 +1543,24 @@
     ctx.textAlign = "center";
     ctx.font = "bold 46px 'Trebuchet MS', sans-serif";
     ctx.fillStyle = "#f4d27a";
-    ctx.fillText("CUCKOO TACHOMETER", cx, 208);
+    ctx.fillText(isLevels ? "SELECT LEVEL" : "CUCKOO TACHOMETER", cx, 208);
 
     ctx.font = "italic 20px 'Trebuchet MS', sans-serif";
     ctx.fillStyle = "rgba(248, 238, 216, 0.82)";
-    ctx.fillText("Precision Clockwork Action Puzzle", cx, 246);
+    ctx.fillText(
+      isLevels
+        ? "Progress is saved automatically — unlock new challenges as you clear levels"
+        : "Precision Clockwork Action Puzzle",
+      cx,
+      246
+    );
 
     // Decorative divider line
     ctx.strokeStyle = "rgba(212, 164, 74, 0.5)";
     ctx.lineWidth = 2;
     ctx.beginPath();
-    ctx.moveTo(cx - 190, 276);
-    ctx.lineTo(cx + 190, 276);
+    ctx.moveTo(cx - (isLevels ? 440 : 190), 272);
+    ctx.lineTo(cx + (isLevels ? 440 : 190), 272);
     ctx.stroke();
 
     if (state.menuPanel === "howto") {
@@ -1317,7 +1575,7 @@
         "2. Rev the needle to match the target RPM.",
         "3. Release the cuckoo inside the zone to score!",
         "4. Complete each wave sequence before time runs out.",
-        "5. Avoid red jammed hazard wedges on higher waves.",
+        "5. Avoid red jammed hazard wedges on higher levels.",
       ];
       lines.forEach((line, i) => ctx.fillText(line, cx, 368 + i * 32));
     } else if (state.menuPanel === "controls") {
@@ -1335,14 +1593,15 @@
         "M  —  Toggle Sound",
       ];
       lines.forEach((line, i) => ctx.fillText(line, cx, 368 + i * 32));
-    } else if (state.highScore > 0) {
+    } else if (state.menuPanel === "main" && state.highScore > 0) {
       ctx.font = "bold 15px 'Trebuchet MS', sans-serif";
       ctx.fillStyle = "#45c486";
       ctx.fillText(`HIGH SCORE: ${state.highScore}`, cx, 300);
     }
 
     for (const btn of getMenuButtons()) {
-      drawMenuButton(btn);
+      if (btn.isCard) drawLevelCard(btn);
+      else drawMenuButton(btn);
     }
   }
 
