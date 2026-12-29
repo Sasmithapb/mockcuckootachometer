@@ -191,6 +191,7 @@
     roomFrictionMode: "high", // "high" | "zero"
     roomTransition: 0, // 0 = high friction, 1 = zero friction
     roomFlash: 0,
+    tutorialStep: 0, // Level 1 interactive tutorial: 0=accel, 1=brake, 2=chime, 3=done
   };
 
   try {
@@ -383,6 +384,7 @@
     state.mechanical.redlineTimer = 0;
     state.mechanical.warningCooldown = 0;
     state.mechanical.isRedline = false;
+    state.tutorialStep = levelId === 1 ? 0 : 3;
     generateWaveSequence();
     audio.playTick();
   }
@@ -939,6 +941,20 @@
         hz.start -= shift;
         hz.end -= shift;
         hz.speed = -Math.abs(hz.speed);
+      }
+    }
+
+    // Advance Level 1 interactive tutorial steps as the player practices
+    if (state.currentLevel === 1 && state.tutorialStep < 3) {
+      if (state.tutorialStep === 0 && state.rpm >= 1500) {
+        state.tutorialStep = 1;
+        spawnFloatingText(DIAL.x, DIAL.y - 105, "GREAT! NOW BRAKE", "#45c486");
+      } else if (state.tutorialStep === 1 && state.brakeHeld) {
+        state.tutorialStep = 2;
+        spawnFloatingText(DIAL.x, DIAL.y - 105, "NOW HIT CHIME!", "#f4d27a");
+      } else if (state.tutorialStep === 2 && state.sequenceIndex > 0) {
+        state.tutorialStep = 3;
+        spawnFloatingText(DIAL.x, DIAL.y - 105, "TUTORIAL COMPLETE!", "#45c486");
       }
     }
 
@@ -1820,7 +1836,25 @@
       ctx.fillText("ENTER / RIGHT-CLICK", 1085, 608);
       ctx.restore();
 
-      // Controls hint (bottom left)
+      // Level 1 interactive tutorial strip (top center)
+      if (state.currentLevel === 1 && state.tutorialStep < 3) {
+        const steps = [
+          "TUTORIAL 1/3: Hold → / W / Click to accelerate above 1500 RPM",
+          "TUTORIAL 2/3: Hold SPACE or ← to brake & slow both flywheels",
+          "TUTORIAL 3/3: Sweep into the glowing zone & press ENTER / CHIME!",
+        ];
+        ctx.fillStyle = "rgba(28, 17, 10, 0.9)";
+        ctx.strokeStyle = "#45c486";
+        ctx.lineWidth = 2;
+        ctx.fillRect(344, 20, 592, 38);
+        ctx.strokeRect(344, 20, 592, 38);
+
+        ctx.textAlign = "center";
+        ctx.font = "bold 15px 'Trebuchet MS', sans-serif";
+        ctx.fillStyle = "#f4d27a";
+        ctx.fillText(steps[state.tutorialStep], LOGICAL_WIDTH / 2, 44);
+      }
+
       ctx.textAlign = "left";
       ctx.font = "14px 'Trebuchet MS', sans-serif";
       ctx.fillStyle = "rgba(248, 238, 216, 0.65)";
