@@ -781,8 +781,7 @@
       const hit = getMenuButtons().find((b) => hitTestButton(pt, b));
       if (!hit) return;
       if (hit.id === "play") {
-        state.menuPanel = "levels";
-        audio.playTick();
+        startGame(state.progress.unlockedLevel || 1);
       } else if (hit.id === "howto") {
         state.menuPanel = "howto";
         audio.playTick();
