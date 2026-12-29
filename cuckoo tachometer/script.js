@@ -133,13 +133,28 @@
     particles: [],
     floatingTexts: [],
     gears: [
-      { x: 185, y: 175, r: 92, teeth: 14, speed: 0.45, angle: 0 },
-      { x: 280, y: 290, r: 54, teeth: 9, speed: -0.78, angle: 0.3 },
-      { x: 1095, y: 195, r: 104, teeth: 16, speed: -0.36, angle: 0.1 },
-      { x: 1005, y: 335, r: 62, teeth: 10, speed: 0.62, angle: 0.5 },
-      { x: 155, y: 560, r: 74, teeth: 12, speed: -0.5, angle: 0.2 },
-      { x: 1125, y: 545, r: 80, teeth: 12, speed: 0.42, angle: 0.4 },
+      { x: 185, y: 185, r: 96, teeth: 14, speed: 0.36, angle: 0, metal: "brass" },
+      { x: 288, y: 300, r: 58, teeth: 10, speed: -0.62, angle: 0.3, metal: "copper" },
+      { x: 108, y: 318, r: 62, teeth: 10, speed: -0.56, angle: 0.2, metal: "copper" },
+      { x: 1095, y: 195, r: 106, teeth: 16, speed: -0.32, angle: 0.1, metal: "brass" },
+      { x: 992, y: 325, r: 64, teeth: 10, speed: 0.54, angle: 0.5, metal: "copper" },
+      { x: 1185, y: 342, r: 56, teeth: 9, speed: 0.6, angle: 0.15, metal: "brass" },
+      { x: 162, y: 558, r: 78, teeth: 12, speed: -0.44, angle: 0.2, metal: "brass" },
+      { x: 1118, y: 545, r: 84, teeth: 12, speed: 0.4, angle: 0.4, metal: "copper" },
     ],
+    pendulums: [
+      { x: 355, y: 108, length: 420, bobR: 34, phase: 0, amp: 0.14, freq: 1.55 },
+      { x: 925, y: 108, length: 445, bobR: 30, phase: Math.PI, amp: 0.125, freq: 1.48 },
+    ],
+    dustMotes: Array.from({ length: 42 }, () => ({
+      x: Math.random() * LOGICAL_WIDTH,
+      y: Math.random() * LOGICAL_HEIGHT,
+      r: 1.2 + Math.random() * 2.4,
+      vx: 8 + Math.random() * 14,
+      vy: -6 - Math.random() * 12,
+      alpha: 0.2 + Math.random() * 0.45,
+      twinkle: Math.random() * Math.PI * 2,
+    })),
     hitFeedback: null, // { text, color, timer }
   };
 
@@ -436,6 +451,15 @@
       g.angle += g.speed * speedMult * dt;
     }
 
+    // Drift golden dust motes through attic light shafts
+    for (const m of state.dustMotes) {
+      m.x += m.vx * dt;
+      m.y += m.vy * dt;
+      m.twinkle += dt * 2.1;
+      if (m.x > LOGICAL_WIDTH + 10) m.x = -10;
+      if (m.y < -10) m.y = LOGICAL_HEIGHT + 10;
+    }
+
     if (state.mode === "loading") {
       state.loadProgress = Math.min(100, state.loadProgress + dt * 95);
       loadingBar.style.width = `${Math.round(state.loadProgress)}%`;
@@ -524,15 +548,229 @@
     }
   }
 
+  // --- Cached Vintage Clockmaker Attic Backdrop ---
+  const atticBackdrop = document.createElement("canvas");
+  atticBackdrop.width = LOGICAL_WIDTH;
+  atticBackdrop.height = LOGICAL_HEIGHT;
+
+  function buildAtticBackdrop() {
+    const bctx = atticBackdrop.getContext("2d");
+
+    // 1. Base dark mahogany wall gradient
+    const wallGrad = bctx.createRadialGradient(
+      LOGICAL_WIDTH / 2,
+      260,
+      90,
+      LOGICAL_WIDTH / 2,
+      380,
+      860
+    );
+    wallGrad.addColorStop(0, "#3d2618");
+    wallGrad.addColorStop(0.45, "#26170e");
+    wallGrad.addColorStop(1, "#0f0906");
+    bctx.fillStyle = wallGrad;
+    bctx.fillRect(0, 0, LOGICAL_WIDTH, LOGICAL_HEIGHT);
+
+    // 2. Vertical dark wood planks with subtle grain and brass nailheads
+    const plankW = 64;
+    for (let x = 0; x < LOGICAL_WIDTH; x += plankW) {
+      const shade = ((x / plankW) * 37) % 14;
+      bctx.fillStyle = `rgba(${42 + shade}, ${24 + shade * 0.5}, ${13 + shade * 0.3}, 0.28)`;
+      bctx.fillRect(x, 0, plankW - 2, LOGICAL_HEIGHT);
+
+      // Plank seam
+      bctx.fillStyle = "rgba(8, 4, 2, 0.55)";
+      bctx.fillRect(x + plankW - 2, 0, 2, LOGICAL_HEIGHT);
+
+      // Subtle wood grain streaks
+      bctx.strokeStyle = "rgba(255, 200, 130, 0.035)";
+      bctx.lineWidth = 1;
+      for (let g = 0; g < 3; g++) {
+        const gx = x + 10 + g * 18;
+        bctx.beginPath();
+        bctx.moveTo(gx, 0);
+        bctx.bezierCurveTo(gx + 4, 240, gx - 4, 480, gx + 2, LOGICAL_HEIGHT);
+        bctx.stroke();
+      }
+    }
+
+    // 3. Arched antique attic window behind the cuckoo house
+    bctx.save();
+    const wx = LOGICAL_WIDTH / 2;
+    const wy = 240;
+    const wr = 185;
+    bctx.beginPath();
+    bctx.arc(wx, wy, wr, Math.PI, 0);
+    bctx.lineTo(wx + wr, wy + 190);
+    bctx.lineTo(wx - wr, wy + 190);
+    bctx.closePath();
+
+    const skyGrad = bctx.createRadialGradient(wx, wy - 30, 20, wx, wy + 30, 260);
+    skyGrad.addColorStop(0, "rgba(255, 214, 128, 0.42)");
+    skyGrad.addColorStop(0.55, "rgba(189, 118, 48, 0.2)");
+    skyGrad.addColorStop(1, "rgba(32, 18, 10, 0.65)");
+    bctx.fillStyle = skyGrad;
+    bctx.fill();
+
+    // Window frame & mullions
+    bctx.strokeStyle = "#3a2213";
+    bctx.lineWidth = 14;
+    bctx.stroke();
+    bctx.strokeStyle = "rgba(212, 164, 74, 0.22)";
+    bctx.lineWidth = 2;
+    bctx.stroke();
+
+    bctx.strokeStyle = "#2b180d";
+    bctx.lineWidth = 6;
+    bctx.beginPath();
+    bctx.moveTo(wx, wy - wr);
+    bctx.lineTo(wx, wy + 190);
+    bctx.moveTo(wx - wr, wy);
+    bctx.lineTo(wx + wr, wy);
+    bctx.stroke();
+    bctx.restore();
+
+    // 4. Copper machinery pipes & flanged joints (left & right walls)
+    function drawCopperPipe(x1, y1, x2, y2, thickness) {
+      const isVert = Math.abs(x1 - x2) < Math.abs(y1 - y2);
+      const grad = isVert
+        ? bctx.createLinearGradient(x1 - thickness / 2, y1, x1 + thickness / 2, y1)
+        : bctx.createLinearGradient(x1, y1 - thickness / 2, x1, y1 + thickness / 2);
+      grad.addColorStop(0, "#4a2515");
+      grad.addColorStop(0.32, "#c67140");
+      grad.addColorStop(0.52, "#e89c68");
+      grad.addColorStop(0.8, "#7d3d20");
+      grad.addColorStop(1, "#33170c");
+
+      bctx.strokeStyle = grad;
+      bctx.lineWidth = thickness;
+      bctx.lineCap = "round";
+      bctx.beginPath();
+      bctx.moveTo(x1, y1);
+      bctx.lineTo(x2, y2);
+      bctx.stroke();
+
+      // Brass flange collars at ends
+      bctx.fillStyle = "#b58438";
+      if (isVert) {
+        bctx.fillRect(x1 - thickness * 0.72, y1 + 36, thickness * 1.44, 10);
+        bctx.fillRect(x1 - thickness * 0.72, y2 - 46, thickness * 1.44, 10);
+      } else {
+        bctx.fillRect(x1 + 40, y1 - thickness * 0.72, 10, thickness * 1.44);
+        bctx.fillRect(x2 - 50, y1 - thickness * 0.72, 10, thickness * 1.44);
+      }
+    }
+
+    drawCopperPipe(66, 0, 66, 650, 26);
+    drawCopperPipe(66, 462, 240, 462, 20);
+    drawCopperPipe(1214, 0, 1214, 650, 26);
+    drawCopperPipe(1040, 476, 1214, 476, 20);
+
+    // 5. Sloped attic ceiling rafters & heavy horizontal beam
+    bctx.fillStyle = "#1c1009";
+    bctx.strokeStyle = "rgba(212, 164, 74, 0.16)";
+    bctx.lineWidth = 2;
+
+    // Left sloped rafter
+    bctx.beginPath();
+    bctx.moveTo(0, 0);
+    bctx.lineTo(390, 0);
+    bctx.lineTo(0, 245);
+    bctx.closePath();
+    bctx.fill();
+    bctx.stroke();
+
+    // Right sloped rafter
+    bctx.beginPath();
+    bctx.moveTo(LOGICAL_WIDTH, 0);
+    bctx.lineTo(LOGICAL_WIDTH - 390, 0);
+    bctx.lineTo(LOGICAL_WIDTH, 245);
+    bctx.closePath();
+    bctx.fill();
+    bctx.stroke();
+
+    // Heavy top crossbeam
+    const beamGrad = bctx.createLinearGradient(0, 82, 0, 124);
+    beamGrad.addColorStop(0, "#382113");
+    beamGrad.addColorStop(0.5, "#26150b");
+    beamGrad.addColorStop(1, "#120905");
+    bctx.fillStyle = beamGrad;
+    bctx.fillRect(0, 88, LOGICAL_WIDTH, 32);
+    bctx.strokeStyle = "rgba(212, 164, 74, 0.2)";
+    bctx.strokeRect(0, 88, LOGICAL_WIDTH, 32);
+
+    // Iron bracket bolts along the crossbeam
+    for (let bx = 120; bx < LOGICAL_WIDTH; bx += 208) {
+      bctx.fillStyle = "#c99642";
+      bctx.beginPath();
+      bctx.arc(bx, 104, 4.5, 0, Math.PI * 2);
+      bctx.fill();
+    }
+
+    // 6. Dark wooden workbench ledge along the bottom
+    const benchGrad = bctx.createLinearGradient(0, 628, 0, LOGICAL_HEIGHT);
+    benchGrad.addColorStop(0, "#4a2c1a");
+    benchGrad.addColorStop(0.12, "#2e1a0f");
+    benchGrad.addColorStop(1, "#120a05");
+    bctx.fillStyle = benchGrad;
+    bctx.fillRect(0, 628, LOGICAL_WIDTH, LOGICAL_HEIGHT - 628);
+
+    bctx.fillStyle = "rgba(244, 210, 122, 0.22)";
+    bctx.fillRect(0, 628, LOGICAL_WIDTH, 3);
+  }
+
+  buildAtticBackdrop();
+
   // --- Drawing Helpers ---
+  function drawPendulum(p) {
+    const swing = Math.sin(state.time * p.freq + p.phase) * p.amp;
+    ctx.save();
+    ctx.translate(p.x, p.y);
+    ctx.rotate(swing);
+
+    // Brass rod
+    const rodGrad = ctx.createLinearGradient(-4, 0, 4, 0);
+    rodGrad.addColorStop(0, "#6e4b1c");
+    rodGrad.addColorStop(0.5, "#f0c869");
+    rodGrad.addColorStop(1, "#5c3c13");
+    ctx.fillStyle = rodGrad;
+    ctx.fillRect(-3.5, 0, 7, p.length);
+
+    // Weighted antique brass bob
+    const bobGrad = ctx.createRadialGradient(-8, p.length - 8, 4, 0, p.length, p.bobR);
+    bobGrad.addColorStop(0, "#fae092");
+    bobGrad.addColorStop(0.55, "#c9933c");
+    bobGrad.addColorStop(1, "#593812");
+    ctx.beginPath();
+    ctx.arc(0, p.length, p.bobR, 0, Math.PI * 2);
+    ctx.fillStyle = bobGrad;
+    ctx.fill();
+    ctx.lineWidth = 2.5;
+    ctx.strokeStyle = "rgba(255, 224, 146, 0.45)";
+    ctx.stroke();
+
+    // Decorative inner ring
+    ctx.beginPath();
+    ctx.arc(0, p.length, p.bobR * 0.58, 0, Math.PI * 2);
+    ctx.strokeStyle = "rgba(59, 34, 22, 0.6)";
+    ctx.lineWidth = 2;
+    ctx.stroke();
+
+    ctx.restore();
+  }
+
   function drawGear(g) {
     ctx.save();
     ctx.translate(g.x, g.y);
     ctx.rotate(g.angle);
 
-    ctx.fillStyle = "rgba(116, 80, 34, 0.28)";
-    ctx.strokeStyle = "rgba(212, 164, 74, 0.25)";
-    ctx.lineWidth = 3;
+    const isCopper = g.metal === "copper";
+    const fill = isCopper ? "rgba(156, 82, 46, 0.48)" : "rgba(168, 122, 48, 0.42)";
+    const stroke = isCopper ? "rgba(232, 156, 104, 0.42)" : "rgba(244, 210, 122, 0.36)";
+
+    ctx.fillStyle = fill;
+    ctx.strokeStyle = stroke;
+    ctx.lineWidth = 2.5;
 
     ctx.beginPath();
     for (let i = 0; i < g.teeth; i++) {
@@ -540,7 +778,7 @@
       const a1 = ((i + 0.35) / g.teeth) * Math.PI * 2;
       const a2 = ((i + 0.5) / g.teeth) * Math.PI * 2;
       const a3 = ((i + 0.85) / g.teeth) * Math.PI * 2;
-      const rIn = g.r * 0.86;
+      const rIn = g.r * 0.85;
       const rOut = g.r;
       if (i === 0) ctx.moveTo(Math.cos(a0) * rIn, Math.sin(a0) * rIn);
       else ctx.lineTo(Math.cos(a0) * rIn, Math.sin(a0) * rIn);
@@ -552,11 +790,76 @@
     ctx.fill();
     ctx.stroke();
 
+    // Inner cutout ring
     ctx.beginPath();
-    ctx.arc(0, 0, g.r * 0.36, 0, Math.PI * 2);
-    ctx.fillStyle = "rgba(24, 16, 10, 0.7)";
+    ctx.arc(0, 0, g.r * 0.64, 0, Math.PI * 2);
+    ctx.fillStyle = "rgba(22, 13, 8, 0.72)";
     ctx.fill();
     ctx.stroke();
+
+    // Spokes
+    ctx.strokeStyle = fill;
+    ctx.lineWidth = Math.max(6, g.r * 0.14);
+    for (let s = 0; s < 4; s++) {
+      const sa = (s * Math.PI) / 2;
+      ctx.beginPath();
+      ctx.moveTo(Math.cos(sa) * g.r * 0.22, Math.sin(sa) * g.r * 0.22);
+      ctx.lineTo(Math.cos(sa) * g.r * 0.66, Math.sin(sa) * g.r * 0.66);
+      ctx.stroke();
+    }
+
+    // Center brass hub
+    ctx.beginPath();
+    ctx.arc(0, 0, g.r * 0.24, 0, Math.PI * 2);
+    ctx.fillStyle = isCopper ? "#b36136" : "#c99640";
+    ctx.fill();
+    ctx.lineWidth = 2;
+    ctx.strokeStyle = stroke;
+    ctx.stroke();
+
+    ctx.restore();
+  }
+
+  function drawWarmLighting() {
+    ctx.save();
+
+    // Diagonal golden sunbeams from the arched attic window
+    const beamGrad = ctx.createLinearGradient(640, 120, 640, 660);
+    beamGrad.addColorStop(0, "rgba(255, 214, 122, 0.14)");
+    beamGrad.addColorStop(0.6, "rgba(244, 180, 78, 0.05)");
+    beamGrad.addColorStop(1, "rgba(244, 180, 78, 0)");
+    ctx.fillStyle = beamGrad;
+
+    ctx.beginPath();
+    ctx.moveTo(510, 100);
+    ctx.lineTo(770, 100);
+    ctx.lineTo(1010, 660);
+    ctx.lineTo(270, 660);
+    ctx.closePath();
+    ctx.fill();
+
+    // Floating golden dust motes
+    for (const m of state.dustMotes) {
+      const alpha = m.alpha * (0.55 + 0.45 * Math.sin(m.twinkle));
+      ctx.fillStyle = `rgba(255, 224, 148, ${alpha.toFixed(3)})`;
+      ctx.beginPath();
+      ctx.arc(m.x, m.y, m.r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Soft antique vignette framing
+    const vig = ctx.createRadialGradient(
+      LOGICAL_WIDTH / 2,
+      LOGICAL_HEIGHT / 2,
+      360,
+      LOGICAL_WIDTH / 2,
+      LOGICAL_HEIGHT / 2,
+      780
+    );
+    vig.addColorStop(0, "rgba(0, 0, 0, 0)");
+    vig.addColorStop(1, "rgba(6, 3, 1, 0.56)");
+    ctx.fillStyle = vig;
+    ctx.fillRect(0, 0, LOGICAL_WIDTH, LOGICAL_HEIGHT);
 
     ctx.restore();
   }
@@ -908,18 +1211,21 @@
       ctx.translate(dx, dy);
     }
 
-    // Background workshop gradient
-    const bgGrad = ctx.createRadialGradient(DIAL.x, DIAL.y, 120, DIAL.x, DIAL.y, 820);
-    bgGrad.addColorStop(0, "#332217");
-    bgGrad.addColorStop(0.55, "#1b120c");
-    bgGrad.addColorStop(1, "#0d0805");
-    ctx.fillStyle = bgGrad;
-    ctx.fillRect(0, 0, LOGICAL_WIDTH, LOGICAL_HEIGHT);
+    // Cached vintage clockmaker attic environment
+    ctx.drawImage(atticBackdrop, 0, 0);
 
-    // Subtle decorative background gears
+    // Swinging antique brass pendulums behind the tachometer
+    for (const p of state.pendulums) {
+      drawPendulum(p);
+    }
+
+    // Interlocking brass & copper gears
     for (const g of state.gears) {
       drawGear(g);
     }
+
+    // Warm golden sunbeams, dust motes & vignette
+    drawWarmLighting();
 
     // Main tachometer dial
     drawDial();
