@@ -196,6 +196,8 @@
     level1Duration: 45,
     level1HadWarning: false,
     level1StableBanner: 0,
+    level2SwitchTimer: 7,
+    lastEarnedStars: 3,
   };
 
   try {
@@ -270,12 +272,13 @@
         return {
           unlockedLevel: Math.max(1, Math.min(LEVELS.length, Number(parsed.unlockedLevel) || 1)),
           completed: Array.isArray(parsed.completed) ? parsed.completed : [],
+          stars: parsed.stars && typeof parsed.stars === "object" ? parsed.stars : {},
         };
       }
     } catch {
       // Ignore storage errors
     }
-    return { unlockedLevel: 1, completed: [] };
+    return { unlockedLevel: 1, completed: [], stars: {} };
   }
 
   function saveProgress() {
@@ -327,6 +330,24 @@
 
   state.progress = loadProgress();
   state.selectedLevelId = 1;
+
+  function completeCurrentLevel() {
+    const levelCfg = LEVELS.find((l) => l.id === state.currentLevel) || LEVELS[0];
+    const stars = state.lives >= 3 ? 3 : state.lives === 2 ? 2 : 1;
+    state.lastEarnedStars = stars;
+    if (!state.progress.completed.includes(levelCfg.id)) {
+      state.progress.completed.push(levelCfg.id);
+    }
+    if (!state.progress.stars) state.progress.stars = {};
+    state.progress.stars[levelCfg.id] = Math.max(state.progress.stars[levelCfg.id] || 0, stars);
+    if (state.progress.unlockedLevel <= levelCfg.id && levelCfg.id < LEVELS.length) {
+      state.progress.unlockedLevel = levelCfg.id + 1;
+      state.selectedLevelId = levelCfg.id + 1;
+    }
+    saveProgress();
+    audio.playWaveClear();
+    state.mode = "victory";
+  }
 
   function generateWaveSequence() {
     const levelCfg = LEVELS.find((l) => l.id === state.currentLevel) || LEVELS[0];
@@ -453,24 +474,7 @@
       if (state.sequenceIndex >= state.sequence.length) {
         const levelCfg = LEVELS.find((l) => l.id === state.currentLevel) || LEVELS[0];
         if (state.wave >= levelCfg.targetWaves) {
-          // Mark level completed and unlock the next level
-          if (!state.progress.completed.includes(levelCfg.id)) {
-            state.progress.completed.push(levelCfg.id);
-          }
-          if (state.progress.unlockedLevel <= levelCfg.id && levelCfg.id < LEVELS.length) {
-            state.progress.unlockedLevel = levelCfg.id + 1;
-            state.selectedLevelId = levelCfg.id + 1;
-          }
-          saveProgress();
-          audio.playWaveClear();
-          state.mode = "menu";
-          state.menuPanel = "levels";
-          spawnFloatingText(
-            DIAL.x,
-            DIAL.y - 100,
-            levelCfg.id < LEVELS.length ? `LEVEL ${levelCfg.id + 1} UNLOCKED!` : "ALL LEVELS CLEARED!",
-            "#f4d27a"
-          );
+          completeCurrentLevel();
           return;
         }
         state.wave += 1;
@@ -859,16 +863,25 @@
         }
         state.level1Timer = Math.max(0, state.level1Timer - dt);
         if (state.level1Timer <= 0) {
-          if (!state.progress.completed.includes(1)) {
-            state.progress.completed.push(1);
-          }
-          if (state.progress.unlockedLevel < 2) {
-            state.progress.unlockedLevel = 2;
-            state.selectedLevelId = 2;
-          }
-          saveProgress();
-          audio.playWaveClear();
-          state.mode = "victory";
+          completeCurrentLevel();
+        }
+      }
+
+      // Level 2: Alternating High Friction <-> Zero Friction chamber cycle
+      if (state.currentLevel === 2 && state.mode === "playing") {
+        state.level2SwitchTimer -= dt;
+        if (state.level2SwitchTimer <= 0) {
+          state.level2SwitchTimer = 7;
+          state.roomFrictionMode = state.roomFrictionMode === "high" ? "zero" : "high";
+          state.roomFlash = 1;
+          const isZero = state.roomFrictionMode === "zero";
+          spawnFloatingText(
+            DIAL.x,
+            DIAL.y - 115,
+            isZero ? "CHAMBER: ZERO FRICTION!" : "CHAMBER: HIGH FRICTION!",
+            isZero ? "#5ec2f2" : "#f59d56"
+          );
+          audio.playTick();
         }
       }
     } else {
@@ -2267,11 +2280,57 @@
     } else if (state.mode === "paused") {
       drawOverlayBanner("PAUSED", "Press P or Esc to resume winding", "RESUME (P)");
     } else if (state.mode === "victory") {
-      drawOverlayBanner(
-        "LEVEL 1 COMPLETE!",
-        "The clockwork is stable! Level 2: The Friction Chamber is now unlocked.",
-        "CLICK FOR LEVEL 2"
+      const lvl = LEVELS.find((l) => l.id === state.currentLevel) || LEVELS[0];
+      const nextId = Math.min(LEVELS.length, state.currentLevel + 1);
+      const starsStr = "★ ".repeat(state.lastEarnedStars) + "☆ ".repeat(3 - state.lastEarnedStars);
+
+      ctx.fillStyle = "rgba(12, 8, 6, 0.78)";
+      ctx.fillRect(0, 0, LOGICAL_WIDTH, LOGICAL_HEIGHT);
+
+      const cx = LOGICAL_WIDTH / 2;
+      ctx.fillStyle = "rgba(32, 19, 11, 0.96)";
+      ctx.strokeStyle = "#f4d27a";
+      ctx.lineWidth = 3;
+      ctx.fillRect(cx - 280, 170, 560, 360);
+      ctx.strokeRect(cx - 280, 170, 560, 360);
+
+      ctx.textAlign = "center";
+      ctx.font = "bold 40px 'Trebuchet MS', sans-serif";
+      ctx.fillStyle = "#f4d27a";
+      ctx.fillText(`LEVEL ${lvl.id} COMPLETE!`, cx, 236);
+
+      ctx.font = "bold 19px 'Trebuchet MS', sans-serif";
+      ctx.fillStyle = "rgba(248, 238, 216, 0.9)";
+      ctx.fillText(lvl.title, cx, 272);
+
+      // Stars display
+      ctx.font = "bold 56px 'Trebuchet MS', sans-serif";
+      ctx.fillStyle = "#f4d27a";
+      ctx.fillText(starsStr.trim(), cx, 344);
+
+      ctx.font = "bold 20px 'Trebuchet MS', sans-serif";
+      ctx.fillStyle = "#45c486";
+      ctx.fillText(`SCORE: ${state.score}`, cx, 388);
+
+      ctx.font = "16px 'Trebuchet MS', sans-serif";
+      ctx.fillStyle = "rgba(248, 238, 216, 0.8)";
+      ctx.fillText(
+        lvl.id < LEVELS.length
+          ? `Level ${nextId} (${LEVELS[nextId - 1].title}) Unlocked!`
+          : "All 4 Clockwork Levels Mastered!",
+        cx,
+        422
       );
+
+      // Action button
+      ctx.fillStyle = "#4d2c1b";
+      ctx.strokeStyle = "#f4d27a";
+      ctx.lineWidth = 3;
+      ctx.fillRect(cx - 150, 446, 300, 56);
+      ctx.strokeRect(cx - 150, 446, 300, 56);
+      ctx.font = "bold 21px 'Trebuchet MS', sans-serif";
+      ctx.fillStyle = "#f4d27a";
+      ctx.fillText(lvl.id < LEVELS.length ? `PLAY LEVEL ${nextId}` : "PLAY AGAIN", cx, 481);
     } else if (state.mode === "gameover") {
       drawOverlayBanner(
         "CLOCK STOPPED",
