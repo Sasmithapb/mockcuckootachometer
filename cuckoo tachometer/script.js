@@ -205,6 +205,7 @@
     level4Timer: 90,
     level4Duration: 90,
     level4SwitchTimer: 7.5,
+    maxRpmReached: 0,
     lastEarnedStars: 3,
   };
 
@@ -427,6 +428,7 @@
     state.level3SwitchTimer = 8;
     state.level4Timer = state.level4Duration;
     state.level4SwitchTimer = 7.5;
+    state.maxRpmReached = 0;
     generateWaveSequence();
     audio.playTick();
   }
@@ -734,7 +736,19 @@
     }
 
     if (state.mode === "victory") {
-      startGame(Math.min(LEVELS.length, state.currentLevel + 1));
+      if (state.currentLevel === 4) {
+        const cx = LOGICAL_WIDTH / 2;
+        if (pt.x >= cx - 220 && pt.x <= cx - 10 && pt.y >= 518 && pt.y <= 570) {
+          startGame(4);
+        } else if (pt.x >= cx + 10 && pt.x <= cx + 220 && pt.y >= 518 && pt.y <= 570) {
+          state.mode = "menu";
+          state.menuPanel = "main";
+        } else {
+          startGame(4);
+        }
+      } else {
+        startGame(Math.min(LEVELS.length, state.currentLevel + 1));
+      }
       return;
     }
 
@@ -799,6 +813,9 @@
     // 1. Drive shaft follows player throttle/brake tachometer RPM smoothly
     const shaftAccel = (state.rpm - mech.shaftRpm) * 7.5;
     mech.shaftRpm += shaftAccel * dt;
+    if (state.mode === "playing" && state.rpm > state.maxRpmReached) {
+      state.maxRpmReached = Math.round(state.rpm);
+    }
 
     // 2. Compute coupled target speed ratio between flywheel A and flywheel B
     const ratioAB = Math.abs(fwB.ratio) / Math.max(0.01, Math.abs(fwA.ratio));
@@ -2622,6 +2639,70 @@
       drawMainMenu();
     } else if (state.mode === "paused") {
       drawOverlayBanner("PAUSED", "Press P or Esc to resume winding", "RESUME (P)");
+    } else if (state.mode === "victory" && state.currentLevel === 4) {
+      const cx = LOGICAL_WIDTH / 2;
+      ctx.fillStyle = "rgba(10, 6, 4, 0.84)";
+      ctx.fillRect(0, 0, LOGICAL_WIDTH, LOGICAL_HEIGHT);
+
+      // Dramatic rotating golden clockwork halo
+      ctx.save();
+      ctx.translate(cx, 360);
+      ctx.rotate(state.time * 0.25);
+      ctx.strokeStyle = "rgba(244, 210, 122, 0.22)";
+      ctx.lineWidth = 4;
+      ctx.setLineDash([18, 12]);
+      ctx.beginPath();
+      ctx.arc(0, 0, 310, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.restore();
+
+      ctx.fillStyle = "rgba(30, 16, 10, 0.96)";
+      ctx.strokeStyle = "#f4d27a";
+      ctx.lineWidth = 4;
+      ctx.fillRect(cx - 340, 118, 680, 474);
+      ctx.strokeRect(cx - 340, 118, 680, 474);
+
+      ctx.textAlign = "center";
+      ctx.font = "bold 40px 'Trebuchet MS', sans-serif";
+      ctx.fillStyle = "#f4d27a";
+      ctx.fillText("FINAL RHYTHM RESTORED!", cx, 178);
+
+      ctx.font = "bold 16px 'Trebuchet MS', sans-serif";
+      ctx.fillStyle = "#45c486";
+      ctx.fillText("GAME COMPLETED  •  ALL 4 CLOCKWORK LEVELS MASTERED", cx, 210);
+
+      // Stars
+      ctx.font = "bold 46px 'Trebuchet MS', sans-serif";
+      ctx.fillStyle = "#f4d27a";
+      ctx.fillText(("★ ".repeat(state.lastEarnedStars) + "☆ ".repeat(3 - state.lastEarnedStars)).trim(), cx, 264);
+
+      // Completed levels checklist
+      ctx.font = "bold 16px 'Trebuchet MS', sans-serif";
+      LEVELS.forEach((l, i) => {
+        const s = (state.progress.stars && state.progress.stars[l.id]) || 0;
+        ctx.fillStyle = state.progress.completed.includes(l.id) ? "#45c486" : "#f8eed8";
+        ctx.fillText(`✓  ${l.id}. ${l.title}   (${"★".repeat(Math.max(1, s))})`, cx, 312 + i * 28);
+      });
+
+      // Stats strip
+      ctx.font = "bold 19px 'Trebuchet MS', sans-serif";
+      ctx.fillStyle = "#f4d27a";
+      ctx.fillText(`SURVIVED: ${state.level4Duration.toFixed(1)}s   •   MAX RPM: ${state.maxRpmReached}   •   SCORE: ${state.score}`, cx, 466);
+
+      // REPLAY & MAIN MENU buttons
+      ctx.fillStyle = "#5c3416";
+      ctx.strokeStyle = "#f4d27a";
+      ctx.lineWidth = 2.5;
+      ctx.fillRect(cx - 220, 518, 210, 52);
+      ctx.strokeRect(cx - 220, 518, 210, 52);
+      ctx.fillRect(cx + 10, 518, 210, 52);
+      ctx.strokeRect(cx + 10, 518, 210, 52);
+
+      ctx.font = "bold 20px 'Trebuchet MS', sans-serif";
+      ctx.fillStyle = "#f4d27a";
+      ctx.fillText("REPLAY", cx - 115, 551);
+      ctx.fillText("MAIN MENU", cx + 115, 551);
     } else if (state.mode === "victory") {
       const lvl = LEVELS.find((l) => l.id === state.currentLevel) || LEVELS[0];
       const nextId = Math.min(LEVELS.length, state.currentLevel + 1);
