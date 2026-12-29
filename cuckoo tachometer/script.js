@@ -693,28 +693,47 @@
 
   canvas.addEventListener("contextmenu", (e) => e.preventDefault());
 
-  // --- Reusable Mechanical Tachometer Update ---
+  // --- Reusable Mechanical Tachometer Update (Coupled Flywheel Physics) ---
   function updateMechanicalSystem(dt) {
     const mech = state.mechanical;
-    // Coupled main shaft follows live tachometer RPM smoothly
-    mech.shaftRpm += (state.rpm - mech.shaftRpm) * Math.min(1, dt * 8);
-    // Counter-shaft lags slightly behind main shaft via coupling ratio
-    const targetCounter = mech.shaftRpm * 0.78;
-    mech.counterShaftRpm += (targetCounter - mech.counterShaftRpm) * Math.min(1, dt * 5.2);
-
-    // Integrate smooth shaft rotation angles (scaled to visually crisp rad/s)
-    mech.shaftAngle += (mech.shaftRpm / 900) * dt;
-    mech.counterShaftAngle -= (mech.counterShaftRpm / 900) * dt;
-
-    // Both flywheels respond to shaft speed changes with distinct rotational inertia
     const fwA = mech.flywheelA;
     const fwB = mech.flywheelB;
-    const targetA = mech.shaftRpm * Math.abs(fwA.ratio);
-    const targetB = mech.counterShaftRpm * Math.abs(fwB.ratio);
-    fwA.rpm += (targetA - fwA.rpm) * Math.min(1, dt * 4.2);
-    fwB.rpm += (targetB - fwB.rpm) * Math.min(1, dt * 3.1);
-    fwA.angle += (fwA.rpm / 750) * Math.sign(fwA.ratio) * dt;
-    fwB.angle += (fwB.rpm / 750) * Math.sign(fwB.ratio) * dt;
+
+    // Physical parameters (arcade-tuned for snappy, readable response)
+    const inertiaA = 1.0;   // Primary brass flywheel (heavier drive side)
+    const inertiaB = 0.72;  // Secondary copper flywheel (lighter counter side)
+    const couplingK = 5.4;  // Torque stiffness across the coupled shaft
+    const frictionA = 0.42 + (state.currentLevel - 1) * 0.08;
+    const frictionB = 0.52 + (state.currentLevel - 1) * 0.09;
+
+    // 1. Drive shaft follows player throttle/brake tachometer RPM smoothly
+    const shaftAccel = (state.rpm - mech.shaftRpm) * 7.5;
+    mech.shaftRpm += shaftAccel * dt;
+
+    // 2. Compute coupled target speed ratio between flywheel A and flywheel B
+    const ratioAB = Math.abs(fwB.ratio) / Math.max(0.01, Math.abs(fwA.ratio));
+    const rpmDiff = fwA.rpm * ratioAB - fwB.rpm; // + when A is pulling ahead of B
+
+    // 3. Input torque from main drive shaft + bidirectional coupling torque
+    const driveTorqueA = (mech.shaftRpm * Math.abs(fwA.ratio) - fwA.rpm) * 3.8;
+    const couplingTorque = rpmDiff * couplingK;
+
+    // 4. Net acceleration / deceleration with friction damping (frame-independent dt)
+    const netAccelA = (driveTorqueA - couplingTorque - fwA.rpm * frictionA) / inertiaA;
+    const netAccelB = (couplingTorque - fwB.rpm * frictionB) / inertiaB;
+
+    fwA.rpm = Math.max(0, fwA.rpm + netAccelA * dt);
+    fwB.rpm = Math.max(0, fwB.rpm + netAccelB * dt);
+
+    // 5. Coupled counter-shaft tracks Flywheel B back into the center assembly
+    mech.counterShaftRpm += (fwB.rpm / Math.max(0.01, Math.abs(fwB.ratio)) - mech.counterShaftRpm) * Math.min(1, dt * 8);
+
+    // 6. Rotation strictly proportional to RPM (rad/s) using delta time
+    const radPerRpm = (Math.PI * 2) / 60 * 0.085;
+    mech.shaftAngle += mech.shaftRpm * radPerRpm * dt;
+    mech.counterShaftAngle -= mech.counterShaftRpm * radPerRpm * dt;
+    fwA.angle += fwA.rpm * radPerRpm * Math.sign(fwA.ratio) * dt;
+    fwB.angle += fwB.rpm * radPerRpm * Math.sign(fwB.ratio) * dt;
 
     if (mech.chimeStrike > 0) {
       mech.chimeStrike = Math.max(0, mech.chimeStrike - dt * 2.4);
