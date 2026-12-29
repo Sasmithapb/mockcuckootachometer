@@ -156,6 +156,8 @@
       twinkle: Math.random() * Math.PI * 2,
     })),
     hitFeedback: null, // { text, color, timer }
+    menuPanel: "main", // main | howto | controls
+    hoveredButton: null,
   };
 
   try {
@@ -411,11 +413,69 @@
     };
   }
 
+  function getMenuButtons() {
+    if (state.menuPanel === "main") {
+      const cx = LOGICAL_WIDTH / 2;
+      return [
+        { id: "play", label: "PLAY", x: cx - 150, y: 318, w: 300, h: 58, primary: true },
+        { id: "howto", label: "HOW TO PLAY", x: cx - 150, y: 390, w: 300, h: 50 },
+        { id: "controls", label: "CONTROLS", x: cx - 150, y: 454, w: 300, h: 50 },
+        {
+          id: "sound",
+          label: `SOUND: ${audio.enabled ? "ON" : "OFF"}`,
+          x: cx - 150,
+          y: 518,
+          w: 300,
+          h: 50,
+        },
+      ];
+    }
+    // Back button for How to Play / Controls panels
+    return [{ id: "back", label: "BACK", x: LOGICAL_WIDTH / 2 - 110, y: 526, w: 220, h: 50, primary: true }];
+  }
+
+  function hitTestButton(pt, btn) {
+    return pt.x >= btn.x && pt.x <= btn.x + btn.w && pt.y >= btn.y && pt.y <= btn.y + btn.h;
+  }
+
+  canvas.addEventListener("mousemove", (e) => {
+    if (state.mode !== "menu") {
+      state.hoveredButton = null;
+      canvas.style.cursor = "pointer";
+      return;
+    }
+    const pt = getCanvasPoint(e.clientX, e.clientY);
+    const hit = getMenuButtons().find((b) => hitTestButton(pt, b));
+    state.hoveredButton = hit ? hit.id : null;
+    canvas.style.cursor = hit ? "pointer" : "default";
+  });
+
   canvas.addEventListener("mousedown", (e) => {
     audio.unlock();
     const pt = getCanvasPoint(e.clientX, e.clientY);
 
-    if (state.mode === "menu" || state.mode === "gameover") {
+    if (state.mode === "menu") {
+      const hit = getMenuButtons().find((b) => hitTestButton(pt, b));
+      if (!hit) return;
+      if (hit.id === "play") {
+        startGame();
+      } else if (hit.id === "howto") {
+        state.menuPanel = "howto";
+        audio.playTick();
+      } else if (hit.id === "controls") {
+        state.menuPanel = "controls";
+        audio.playTick();
+      } else if (hit.id === "sound") {
+        audio.enabled = !audio.enabled;
+        if (audio.enabled) audio.playTick();
+      } else if (hit.id === "back") {
+        state.menuPanel = "main";
+        audio.playTick();
+      }
+      return;
+    }
+
+    if (state.mode === "gameover") {
       startGame();
       return;
     }
@@ -1171,6 +1231,121 @@
     }
   }
 
+  function drawMenuButton(btn) {
+    const isHover = state.hoveredButton === btn.id;
+    ctx.save();
+
+    if (isHover) {
+      ctx.shadowColor = btn.primary ? "rgba(244, 210, 122, 0.55)" : "rgba(212, 164, 74, 0.4)";
+      ctx.shadowBlur = 18;
+    }
+
+    const grad = ctx.createLinearGradient(btn.x, btn.y, btn.x, btn.y + btn.h);
+    if (btn.primary) {
+      grad.addColorStop(0, isHover ? "#a36529" : "#7d4b1e");
+      grad.addColorStop(1, isHover ? "#613815" : "#42240d");
+    } else {
+      grad.addColorStop(0, isHover ? "#593822" : "#382113");
+      grad.addColorStop(1, isHover ? "#2f1b0e" : "#1e1109");
+    }
+
+    ctx.fillStyle = grad;
+    ctx.strokeStyle = isHover ? "#fae092" : btn.primary ? "#f4d27a" : "#b8893c";
+    ctx.lineWidth = isHover ? 3 : 2;
+    ctx.fillRect(btn.x, btn.y, btn.w, btn.h);
+    ctx.strokeRect(btn.x, btn.y, btn.w, btn.h);
+
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.font = `bold ${btn.primary ? 24 : 20}px 'Trebuchet MS', sans-serif`;
+    ctx.fillStyle = btn.id === "sound" && !audio.enabled ? "#e06c53" : isHover ? "#fff3cf" : "#f4d27a";
+    ctx.fillText(btn.label, btn.x + btn.w / 2, btn.y + btn.h / 2 + 1);
+
+    ctx.restore();
+  }
+
+  function drawMainMenu() {
+    const cx = LOGICAL_WIDTH / 2;
+
+    // Warm darkened scrim so rotating gears and swinging pendulums stay visible behind
+    ctx.fillStyle = "rgba(12, 7, 4, 0.68)";
+    ctx.fillRect(0, 0, LOGICAL_WIDTH, LOGICAL_HEIGHT);
+
+    // Ornate framing panel
+    const panelX = cx - 290;
+    const panelY = 122;
+    const panelW = 580;
+    const panelH = 496;
+    ctx.fillStyle = "rgba(28, 17, 10, 0.86)";
+    ctx.strokeStyle = "#d4a44a";
+    ctx.lineWidth = 3;
+    ctx.fillRect(panelX, panelY, panelW, panelH);
+    ctx.strokeRect(panelX, panelY, panelW, panelH);
+
+    // Subtle inner brass border
+    ctx.strokeStyle = "rgba(244, 210, 122, 0.25)";
+    ctx.lineWidth = 1.5;
+    ctx.strokeRect(panelX + 10, panelY + 10, panelW - 20, panelH - 20);
+
+    // Title & subtitle
+    ctx.textAlign = "center";
+    ctx.font = "bold 46px 'Trebuchet MS', sans-serif";
+    ctx.fillStyle = "#f4d27a";
+    ctx.fillText("CUCKOO TACHOMETER", cx, 208);
+
+    ctx.font = "italic 20px 'Trebuchet MS', sans-serif";
+    ctx.fillStyle = "rgba(248, 238, 216, 0.82)";
+    ctx.fillText("Precision Clockwork Action Puzzle", cx, 246);
+
+    // Decorative divider line
+    ctx.strokeStyle = "rgba(212, 164, 74, 0.5)";
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(cx - 190, 276);
+    ctx.lineTo(cx + 190, 276);
+    ctx.stroke();
+
+    if (state.menuPanel === "howto") {
+      ctx.font = "bold 24px 'Trebuchet MS', sans-serif";
+      ctx.fillStyle = "#45c486";
+      ctx.fillText("HOW TO PLAY", cx, 326);
+
+      ctx.font = "18px 'Trebuchet MS', sans-serif";
+      ctx.fillStyle = "#f8eed8";
+      const lines = [
+        "1. Watch the glowing Chime Zone on the dial.",
+        "2. Rev the needle to match the target RPM.",
+        "3. Release the cuckoo inside the zone to score!",
+        "4. Complete each wave sequence before time runs out.",
+        "5. Avoid red jammed hazard wedges on higher waves.",
+      ];
+      lines.forEach((line, i) => ctx.fillText(line, cx, 368 + i * 32));
+    } else if (state.menuPanel === "controls") {
+      ctx.font = "bold 24px 'Trebuchet MS', sans-serif";
+      ctx.fillStyle = "#5ec2f2";
+      ctx.fillText("CONTROLS", cx, 326);
+
+      ctx.font = "18px 'Trebuchet MS', sans-serif";
+      ctx.fillStyle = "#f8eed8";
+      const lines = [
+        "W / UP / SPACE / Left-Click  —  Rev Throttle",
+        "S / DOWN  —  Brake / Lower RPM",
+        "ENTER / SHIFT / E / Right-Click  —  Chime Cuckoo",
+        "P / ESC  —  Pause Game",
+        "M  —  Toggle Sound",
+      ];
+      lines.forEach((line, i) => ctx.fillText(line, cx, 368 + i * 32));
+    } else if (state.highScore > 0) {
+      ctx.font = "bold 15px 'Trebuchet MS', sans-serif";
+      ctx.fillStyle = "#45c486";
+      ctx.fillText(`HIGH SCORE: ${state.highScore}`, cx, 300);
+    }
+
+    for (const btn of getMenuButtons()) {
+      drawMenuButton(btn);
+    }
+  }
+
   function drawOverlayBanner(title, subtitle, buttonText) {
     ctx.fillStyle = "rgba(12, 8, 6, 0.72)";
     ctx.fillRect(0, 0, LOGICAL_WIDTH, LOGICAL_HEIGHT);
@@ -1255,11 +1430,7 @@
     drawHUD();
 
     if (state.mode === "menu") {
-      drawOverlayBanner(
-        "CUCKOO TACHOMETER",
-        "Rev the needle into the glowing chime zone & release the cuckoo!",
-        "CLICK OR PRESS ENTER"
-      );
+      drawMainMenu();
     } else if (state.mode === "paused") {
       drawOverlayBanner("PAUSED", "Press P or Esc to resume winding", "RESUME (P)");
     } else if (state.mode === "gameover") {
