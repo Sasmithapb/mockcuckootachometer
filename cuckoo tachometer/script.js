@@ -2303,17 +2303,29 @@
     drawChair(118, 628, false);
     drawChair(1162, 628, true);
 
-    // Suspended cuckoo counterweights hanging on animated chains
+    // Suspended unsynchronized cuckoo counterweights with warning indicators & route-blocking states
     const weights = [
-      { x: 220, baseY: 220, amp: 58, freq: 1.15, phase: 0 },
-      { x: 430, baseY: 185, amp: 44, freq: 1.45, phase: 1.8 },
-      { x: 850, baseY: 190, amp: 48, freq: 1.35, phase: 3.1 },
-      { x: 1060, baseY: 215, amp: 60, freq: 1.08, phase: 4.5 },
+      { x: 220, baseY: 220, amp: 76, freq: 1.05, phase: 0.0, label: "W1" },
+      { x: 430, baseY: 185, amp: 68, freq: 1.62, phase: 1.9, label: "W2" },
+      { x: 850, baseY: 190, amp: 72, freq: 1.28, phase: 3.3, label: "W3" },
+      { x: 1060, baseY: 215, amp: 80, freq: 0.89, phase: 4.7, label: "W4" },
     ];
+    let anyBlocked = false;
     for (const w of weights) {
-      const wy = w.baseY + Math.sin(state.time * w.freq + w.phase) * w.amp;
+      const wave = Math.sin(state.time * w.freq + w.phase);
+      const wy = w.baseY + wave * w.amp;
+      const isBlocking = wave > 0.65;
+      const isWarning = wave > 0.35 && !isBlocking;
+      if (isBlocking) anyBlocked = true;
+
+      // Vertical danger route track behind weight
+      if (isWarning || isBlocking) {
+        ctx.fillStyle = isBlocking ? "rgba(217, 74, 56, 0.2)" : "rgba(244, 197, 66, 0.14)";
+        ctx.fillRect(w.x - 18, 96, 36, 260);
+      }
+
       // Hanging chain
-      ctx.strokeStyle = "rgba(195, 160, 95, 0.7)";
+      ctx.strokeStyle = isBlocking ? "#ff6b57" : isWarning ? "#f4c542" : "rgba(195, 160, 95, 0.7)";
       ctx.lineWidth = 3;
       ctx.setLineDash([7, 5]);
       ctx.beginPath();
@@ -2324,13 +2336,13 @@
 
       // Brass pinecone/cylinder weight
       const wg = ctx.createLinearGradient(w.x - 14, wy, w.x + 14, wy);
-      wg.addColorStop(0, "#5e3e16");
-      wg.addColorStop(0.5, "#f0c869");
-      wg.addColorStop(1, "#4a2e10");
+      wg.addColorStop(0, isBlocking ? "#6e1b12" : "#5e3e16");
+      wg.addColorStop(0.5, isBlocking ? "#ff7961" : "#f0c869");
+      wg.addColorStop(1, isBlocking ? "#4d120c" : "#4a2e10");
       ctx.fillStyle = wg;
       ctx.fillRect(w.x - 13, wy, 26, 44);
-      ctx.strokeStyle = "#f4d27a";
-      ctx.lineWidth = 1.5;
+      ctx.strokeStyle = isBlocking ? "#ff4d38" : isWarning ? "#f4c542" : "#f4d27a";
+      ctx.lineWidth = isBlocking || isWarning ? 2.5 : 1.5;
       ctx.strokeRect(w.x - 13, wy, 26, 44);
 
       // Weight pointed cap
@@ -2340,6 +2352,19 @@
       ctx.lineTo(w.x, wy + 56);
       ctx.closePath();
       ctx.fill();
+
+      // Clear timing indicator above weight
+      ctx.textAlign = "center";
+      ctx.font = "bold 11px 'Trebuchet MS', sans-serif";
+      ctx.fillStyle = isBlocking ? "#ff6b57" : isWarning ? "#f4c542" : "#45c486";
+      ctx.fillText(isBlocking ? "BLOCKED" : isWarning ? "WAIT!" : "CLEAR", w.x, 114);
+    }
+
+    if (anyBlocked && state.mode === "playing") {
+      ctx.textAlign = "center";
+      ctx.font = "bold 14px 'Trebuchet MS', sans-serif";
+      ctx.fillStyle = "#f4c542";
+      ctx.fillText("ROUTE BLOCKED — BRAKE [SPACE] OR SWITCH FRICTION [F]", LOGICAL_WIDTH / 2, 134);
     }
 
     ctx.restore();
