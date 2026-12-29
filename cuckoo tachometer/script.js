@@ -561,16 +561,36 @@
     return pt.x >= btn.x && pt.x <= btn.x + btn.w && pt.y >= btn.y && pt.y <= btn.y + btn.h;
   }
 
+  function getHudButtons() {
+    if (state.mode !== "playing" && state.mode !== "paused") return [];
+    return [
+      { id: "hud-pause", label: state.mode === "paused" ? "RESUME" : "PAUSE", x: 1030, y: 146, w: 104, h: 34 },
+      { id: "hud-restart", label: "RESTART", x: 1144, y: 146, w: 108, h: 34 },
+    ];
+  }
+
+  function getStatusColor(ratio) {
+    if (ratio >= 0.85) return "#d94a38"; // Danger (red)
+    if (ratio >= 0.65) return "#f4c542"; // Warning (yellow)
+    return "#45c486"; // Safe (green)
+  }
+
   canvas.addEventListener("mousemove", (e) => {
-    if (state.mode !== "menu") {
-      state.hoveredButton = null;
-      canvas.style.cursor = "pointer";
+    const pt = getCanvasPoint(e.clientX, e.clientY);
+    if (state.mode === "menu") {
+      const hit = getMenuButtons().find((b) => hitTestButton(pt, b));
+      state.hoveredButton = hit ? hit.id : null;
+      canvas.style.cursor = hit ? "pointer" : "default";
       return;
     }
-    const pt = getCanvasPoint(e.clientX, e.clientY);
-    const hit = getMenuButtons().find((b) => hitTestButton(pt, b));
-    state.hoveredButton = hit ? hit.id : null;
-    canvas.style.cursor = hit ? "pointer" : "default";
+    if (state.mode === "playing" || state.mode === "paused") {
+      const hit = getHudButtons().find((b) => hitTestButton(pt, b));
+      state.hoveredButton = hit ? hit.id : null;
+      canvas.style.cursor = hit ? "pointer" : "pointer";
+      return;
+    }
+    state.hoveredButton = null;
+    canvas.style.cursor = "pointer";
   });
 
   canvas.addEventListener("mousedown", (e) => {
@@ -613,6 +633,19 @@
     if (state.mode === "gameover") {
       startGame();
       return;
+    }
+
+    if (state.mode === "playing" || state.mode === "paused") {
+      const hudHit = getHudButtons().find((b) => hitTestButton(pt, b));
+      if (hudHit) {
+        if (hudHit.id === "hud-pause") {
+          togglePause();
+          audio.playTick();
+        } else if (hudHit.id === "hud-restart") {
+          startGame(state.currentLevel);
+        }
+        return;
+      }
     }
 
     if (state.mode === "playing") {
@@ -1288,44 +1321,116 @@
   }
 
   function drawHUD() {
-    // Top-left score & wave card
-    ctx.fillStyle = "rgba(24, 15, 10, 0.78)";
-    ctx.strokeStyle = "rgba(212, 164, 74, 0.55)";
+    const levelCfg = LEVELS.find((l) => l.id === state.currentLevel) || LEVELS[0];
+    const rpmRatio = Math.max(0, Math.min(1, state.rpm / MAX_RPM));
+    const redlineColor = getStatusColor(rpmRatio);
+
+    // Live derived mechanical variables
+    const shaftSpeed = Math.round(state.rpm);
+    const flywheelARpm = Math.round(state.rpm * 0.72 + Math.sin(state.time * 4) * 12);
+    const flywheelBRpm = Math.round(state.rpm * 0.54 - Math.sin(state.time * 3.1) * 10);
+    const frictionLoad = Math.min(1, rpmRatio * 0.75 + (state.currentLevel - 1) * 0.14);
+    const frictionState = frictionLoad >= 0.85 ? "HIGH" : frictionLoad >= 0.58 ? "NORMAL" : "LOW";
+    const frictionColor = getStatusColor(frictionLoad);
+    const pendPulse = 0.5 + 0.5 * Math.sin(state.time * state.pendulums[0].freq);
+
+    const waveProgress =
+      ((state.wave - 1) + state.sequenceIndex / Math.max(1, state.sequence.length)) /
+      Math.max(1, levelCfg.targetWaves);
+
+    // --- Top-left: Level Name, Score, Shaft Speed & Flywheels ---
+    ctx.fillStyle = "rgba(22, 13, 8, 0.84)";
+    ctx.strokeStyle = "rgba(212, 164, 74, 0.58)";
     ctx.lineWidth = 2;
-    ctx.fillRect(28, 24, 245, 108);
-    ctx.strokeRect(28, 24, 245, 108);
+    ctx.fillRect(24, 20, 294, 160);
+    ctx.strokeRect(24, 20, 294, 160);
 
     ctx.textAlign = "left";
-    ctx.font = "bold 14px 'Trebuchet MS', sans-serif";
-    ctx.fillStyle = "rgba(248, 238, 216, 0.72)";
-    ctx.fillText("SCORE", 46, 52);
-    ctx.font = "bold 34px 'Trebuchet MS', sans-serif";
+    ctx.font = "bold 12px 'Trebuchet MS', sans-serif";
     ctx.fillStyle = "#f4d27a";
-    ctx.fillText(String(state.score), 46, 86);
-    ctx.font = "bold 15px 'Trebuchet MS', sans-serif";
-    ctx.fillStyle = "#45c486";
-    ctx.fillText(`WAVE ${state.wave}   COMBO x${Math.max(1, state.combo)}`, 46, 114);
+    ctx.fillText(`LVL ${levelCfg.id}: ${levelCfg.title.toUpperCase()}`, 38, 42);
 
-    // Top-right lives & timer
-    ctx.fillStyle = "rgba(24, 15, 10, 0.78)";
-    ctx.fillRect(1007, 24, 245, 108);
-    ctx.strokeRect(1007, 24, 245, 108);
+    ctx.font = "bold 28px 'Trebuchet MS', sans-serif";
+    ctx.fillStyle = "#f4d27a";
+    ctx.fillText(`SCORE ${state.score}`, 38, 74);
+
+    ctx.font = "bold 13px 'Trebuchet MS', sans-serif";
+    ctx.fillStyle = redlineColor;
+    ctx.fillText(`SHAFT SPEED: ${shaftSpeed} RPM`, 38, 100);
+
+    ctx.fillStyle = getStatusColor(Math.min(1, flywheelARpm / (MAX_RPM * 0.85)));
+    ctx.fillText(`FLYWHEEL A: ${Math.max(0, flywheelARpm)} RPM`, 38, 122);
+
+    ctx.fillStyle = getStatusColor(Math.min(1, flywheelBRpm / (MAX_RPM * 0.7)));
+    ctx.fillText(`FLYWHEEL B: ${Math.max(0, flywheelBRpm)} RPM`, 38, 144);
+
+    ctx.fillStyle = frictionColor;
+    ctx.fillText(`ROOM FRICTION: ${frictionState}`, 38, 166);
+
+    // --- Top-right: Spring Tension, Redline Meter, Pendulum Rhythm & Progress ---
+    ctx.fillStyle = "rgba(22, 13, 8, 0.84)";
+    ctx.strokeStyle = "rgba(212, 164, 74, 0.58)";
+    ctx.lineWidth = 2;
+    ctx.fillRect(962, 20, 294, 118);
+    ctx.strokeRect(962, 20, 294, 118);
+
+    // Redline Meter
+    ctx.textAlign = "left";
+    ctx.font = "bold 12px 'Trebuchet MS', sans-serif";
+    ctx.fillStyle = "rgba(248, 238, 216, 0.78)";
+    ctx.fillText("REDLINE METER", 978, 40);
+    ctx.textAlign = "right";
+    ctx.fillStyle = redlineColor;
+    ctx.fillText(rpmRatio >= 0.85 ? "DANGER" : rpmRatio >= 0.65 ? "WARNING" : "SAFE", 1240, 40);
+
+    ctx.fillStyle = "rgba(0,0,0,0.5)";
+    ctx.fillRect(978, 48, 262, 12);
+    ctx.fillStyle = redlineColor;
+    ctx.fillRect(978, 48, 262 * rpmRatio, 12);
+
+    // Progress Bar
+    ctx.textAlign = "left";
+    ctx.fillStyle = "rgba(248, 238, 216, 0.78)";
+    ctx.fillText(`PROGRESS  (W${state.wave}/${levelCfg.targetWaves})`, 978, 80);
+    ctx.textAlign = "right";
+    ctx.fillStyle = "#45c486";
+    ctx.fillText(`${Math.round(Math.min(1, waveProgress) * 100)}%`, 1240, 80);
+
+    ctx.fillStyle = "rgba(0,0,0,0.5)";
+    ctx.fillRect(978, 88, 262, 10);
+    ctx.fillStyle = "#45c486";
+    ctx.fillRect(978, 88, 262 * Math.min(1, waveProgress), 10);
+
+    // Pendulum Rhythm indicator & Lives
+    ctx.textAlign = "left";
+    ctx.fillStyle = "rgba(248, 238, 216, 0.78)";
+    ctx.fillText("RHYTHM", 978, 122);
+    ctx.beginPath();
+    ctx.arc(1050, 118, 5 + pendPulse * 4, 0, Math.PI * 2);
+    ctx.fillStyle = pendPulse > 0.72 ? "#f4c542" : "#45c486";
+    ctx.fill();
 
     ctx.textAlign = "right";
     ctx.font = "bold 14px 'Trebuchet MS', sans-serif";
-    ctx.fillStyle = "rgba(248, 238, 216, 0.72)";
-    ctx.fillText("SPRING TENSION", 1234, 52);
+    ctx.fillStyle = state.lives <= 1 ? "#d94a38" : "#f8eed8";
+    ctx.fillText(`LIVES: ${"♥ ".repeat(Math.max(0, state.lives)).trim() || "—"}`, 1240, 122);
 
-    // Timer bar
-    const ratio = Math.max(0, state.springTime / state.maxSpringTime);
-    ctx.fillStyle = "rgba(0,0,0,0.45)";
-    ctx.fillRect(1026, 64, 208, 16);
-    ctx.fillStyle = ratio < 0.28 ? "#d94a38" : ratio < 0.55 ? "#f4d27a" : "#45c486";
-    ctx.fillRect(1026, 64, 208 * ratio, 16);
+    // Pause & Restart buttons
+    for (const btn of getHudButtons()) {
+      const hovered = state.hoveredButton === btn.id;
+      ctx.fillStyle = hovered ? "#5c3920" : "rgba(28, 17, 10, 0.9)";
+      ctx.strokeStyle = hovered ? "#fae092" : "rgba(212, 164, 74, 0.65)";
+      ctx.lineWidth = hovered ? 2.5 : 1.5;
+      ctx.fillRect(btn.x, btn.y, btn.w, btn.h);
+      ctx.strokeRect(btn.x, btn.y, btn.w, btn.h);
 
-    ctx.font = "bold 16px 'Trebuchet MS', sans-serif";
-    ctx.fillStyle = "#f8eed8";
-    ctx.fillText(`LIVES: ${"♥ ".repeat(Math.max(0, state.lives)).trim() || "—"}`, 1234, 112);
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.font = "bold 13px 'Trebuchet MS', sans-serif";
+      ctx.fillStyle = "#f4d27a";
+      ctx.fillText(btn.label, btn.x + btn.w / 2, btn.y + btn.h / 2 + 1);
+    }
+    ctx.textBaseline = "alphabetic";
 
     // Sequence puzzle strip (bottom center)
     if (state.sequence.length > 0 && state.mode === "playing") {
