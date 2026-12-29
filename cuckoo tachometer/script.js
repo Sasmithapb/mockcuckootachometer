@@ -188,6 +188,9 @@
       warningCooldown: 0,
       isRedline: false,
     },
+    roomFrictionMode: "high", // "high" | "zero"
+    roomTransition: 0, // 0 = high friction, 1 = zero friction
+    roomFlash: 0,
   };
 
   try {
@@ -503,6 +506,21 @@
       return;
     }
 
+    if (e.code === "KeyF" && !e.repeat && state.mode === "playing") {
+      audio.unlock();
+      state.roomFrictionMode = state.roomFrictionMode === "high" ? "zero" : "high";
+      state.roomFlash = 1;
+      const isZero = state.roomFrictionMode === "zero";
+      spawnFloatingText(
+        DIAL.x,
+        DIAL.y - 115,
+        isZero ? "ZERO FRICTION!" : "HIGH FRICTION!",
+        isZero ? "#5ec2f2" : "#f59d56"
+      );
+      audio.playTick();
+      return;
+    }
+
     if (e.code === "ArrowRight" || e.code === "KeyD" || e.code === "ArrowUp" || e.code === "KeyW") {
       audio.unlock();
       state.throttleHeld = true;
@@ -721,11 +739,17 @@
     const fwB = mech.flywheelB;
 
     // Physical parameters (arcade-tuned for snappy, readable response)
+    const isZero = state.roomFrictionMode === "zero";
     const inertiaA = 1.0;   // Primary brass flywheel (heavier drive side)
     const inertiaB = 0.72;  // Secondary copper flywheel (lighter counter side)
-    const couplingK = 5.4;  // Torque stiffness across the coupled shaft
-    const frictionA = 0.42 + (state.currentLevel - 1) * 0.08;
-    const frictionB = 0.52 + (state.currentLevel - 1) * 0.09;
+    const couplingK = isZero ? 6.2 : 5.4;  // Torque stiffness across the coupled shaft
+    const frictionA = isZero ? 0.06 : 0.85 + (state.currentLevel - 1) * 0.1;
+    const frictionB = isZero ? 0.08 : 1.02 + (state.currentLevel - 1) * 0.12;
+
+    // Smooth room friction visual transition
+    const targetTrans = isZero ? 1 : 0;
+    state.roomTransition += (targetTrans - state.roomTransition) * Math.min(1, dt * 4.5);
+    if (state.roomFlash > 0) state.roomFlash = Math.max(0, state.roomFlash - dt * 2.8);
 
     // 1. Drive shaft follows player throttle/brake tachometer RPM smoothly
     const shaftAccel = (state.rpm - mech.shaftRpm) * 7.5;
@@ -1242,6 +1266,21 @@
     ctx.fillStyle = vig;
     ctx.fillRect(0, 0, LOGICAL_WIDTH, LOGICAL_HEIGHT);
 
+    // Room Friction state atmospheric tint (0 = warm copper/amber, 1 = cool cyan sheen)
+    if (state.roomTransition > 0.01) {
+      ctx.fillStyle = `rgba(72, 188, 232, ${(state.roomTransition * 0.14).toFixed(3)})`;
+      ctx.fillRect(0, 0, LOGICAL_WIDTH, LOGICAL_HEIGHT);
+    }
+
+    // Crisp transition flash when toggling with [F]
+    if (state.roomFlash > 0.01) {
+      ctx.fillStyle =
+        state.roomFrictionMode === "zero"
+          ? `rgba(94, 194, 242, ${(state.roomFlash * 0.22).toFixed(3)})`
+          : `rgba(245, 157, 86, ${(state.roomFlash * 0.22).toFixed(3)})`;
+      ctx.fillRect(0, 0, LOGICAL_WIDTH, LOGICAL_HEIGHT);
+    }
+
     ctx.restore();
   }
 
@@ -1652,7 +1691,11 @@
     ctx.fillText(`FLYWHEEL B: ${Math.max(0, flywheelBRpm)} RPM`, 38, 144);
 
     ctx.fillStyle = frictionColor;
-    ctx.fillText(`ROOM FRICTION: ${frictionState}`, 38, 166);
+    ctx.fillText(
+      `ROOM: ${state.roomFrictionMode === "zero" ? "ZERO FRICTION" : "HIGH FRICTION"} [F]`,
+      38,
+      166
+    );
 
     // --- Top-right: Spring Tension, Redline Meter, Pendulum Rhythm & Progress ---
     ctx.fillStyle = "rgba(22, 13, 8, 0.84)";
