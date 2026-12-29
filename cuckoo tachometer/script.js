@@ -192,6 +192,10 @@
     roomTransition: 0, // 0 = high friction, 1 = zero friction
     roomFlash: 0,
     tutorialStep: 0, // Level 1 interactive tutorial: 0=accel, 1=brake, 2=chime, 3=done
+    level1Timer: 45,
+    level1Duration: 45,
+    level1HadWarning: false,
+    level1StableBanner: 0,
   };
 
   try {
@@ -385,6 +389,9 @@
     state.mechanical.warningCooldown = 0;
     state.mechanical.isRedline = false;
     state.tutorialStep = levelId === 1 ? 0 : 3;
+    state.level1Timer = state.level1Duration;
+    state.level1HadWarning = false;
+    state.level1StableBanner = 0;
     generateWaveSequence();
     audio.playTick();
   }
@@ -501,8 +508,13 @@
       return;
     }
 
+    if (state.mode === "victory" && (e.code === "Space" || e.code === "Enter")) {
+      startGame(Math.min(LEVELS.length, state.currentLevel + 1));
+      return;
+    }
+
     if (state.mode === "gameover" && (e.code === "Space" || e.code === "Enter" || e.code === "KeyR")) {
-      startGame();
+      startGame(state.currentLevel);
       return;
     }
 
@@ -703,8 +715,13 @@
       return;
     }
 
+    if (state.mode === "victory") {
+      startGame(Math.min(LEVELS.length, state.currentLevel + 1));
+      return;
+    }
+
     if (state.mode === "gameover") {
-      startGame();
+      startGame(state.currentLevel);
       return;
     }
 
@@ -806,6 +823,10 @@
 
       if (mech.isRedline) {
         mech.redlineTimer = Math.min(mech.redlineMaxGrace, mech.redlineTimer + dt);
+        if (state.currentLevel === 1) {
+          state.level1HadWarning = true;
+          state.level1StableBanner = 0;
+        }
         triggerShake(0.08, 3 + (mech.redlineTimer / mech.redlineMaxGrace) * 6);
         if (mech.warningCooldown <= 0) {
           audio.playWarning();
@@ -817,10 +838,38 @@
           spawnFloatingText(DIAL.x, DIAL.y - 80, "OVERREV MELTDOWN!", "#d94a38");
           audio.playMiss();
         }
-      } else if (mech.redlineTimer > 0) {
-        // Recover grace period faster when actively braking
-        const recoverRate = state.brakeHeld ? 1.8 : 0.9;
-        mech.redlineTimer = Math.max(0, mech.redlineTimer - dt * recoverRate);
+      } else {
+        if (state.currentLevel === 1 && state.level1HadWarning) {
+          state.level1HadWarning = false;
+          state.level1StableBanner = 3.2;
+          spawnFloatingText(DIAL.x, DIAL.y - 105, "The clockwork is stable!", "#45c486");
+          audio.playTick();
+        }
+        if (mech.redlineTimer > 0) {
+          // Recover grace period faster when actively braking
+          const recoverRate = state.brakeHeld ? 1.8 : 0.9;
+          mech.redlineTimer = Math.max(0, mech.redlineTimer - dt * recoverRate);
+        }
+      }
+
+      // Level 1: 45-second stability challenge
+      if (state.currentLevel === 1 && state.mode === "playing") {
+        if (state.level1StableBanner > 0) {
+          state.level1StableBanner = Math.max(0, state.level1StableBanner - dt);
+        }
+        state.level1Timer = Math.max(0, state.level1Timer - dt);
+        if (state.level1Timer <= 0) {
+          if (!state.progress.completed.includes(1)) {
+            state.progress.completed.push(1);
+          }
+          if (state.progress.unlockedLevel < 2) {
+            state.progress.unlockedLevel = 2;
+            state.selectedLevelId = 2;
+          }
+          saveProgress();
+          audio.playWaveClear();
+          state.mode = "victory";
+        }
       }
     } else {
       mech.isRedline = false;
@@ -1836,6 +1885,38 @@
       ctx.fillText("ENTER / RIGHT-CLICK", 1085, 608);
       ctx.restore();
 
+      // Level 1: 45s stability timer & beginner-friendly warning/stable indicator
+      if (state.currentLevel === 1) {
+        const timerRatio = Math.max(0, state.level1Timer / state.level1Duration);
+        ctx.fillStyle = "rgba(28, 17, 10, 0.9)";
+        ctx.strokeStyle = state.mechanical.isRedline
+          ? "#ff4d38"
+          : state.level1StableBanner > 0
+          ? "#45c486"
+          : "#f4d27a";
+        ctx.lineWidth = 2;
+        ctx.fillRect(420, 66, 440, 44);
+        ctx.strokeRect(420, 66, 440, 44);
+
+        ctx.textAlign = "center";
+        ctx.font = "bold 16px 'Trebuchet MS', sans-serif";
+        if (state.mechanical.isRedline) {
+          ctx.fillStyle = "#ff6b57";
+          ctx.fillText("WARNING! Hold SPACE or ← to brake!", LOGICAL_WIDTH / 2, 87);
+        } else if (state.level1StableBanner > 0) {
+          ctx.fillStyle = "#45c486";
+          ctx.fillText("The clockwork is stable!", LOGICAL_WIDTH / 2, 87);
+        } else {
+          ctx.fillStyle = "#f4d27a";
+          ctx.fillText(`KEEP BELOW REDLINE: ${state.level1Timer.toFixed(1)}s`, LOGICAL_WIDTH / 2, 87);
+        }
+
+        ctx.fillStyle = "rgba(0,0,0,0.5)";
+        ctx.fillRect(444, 96, 392, 7);
+        ctx.fillStyle = state.mechanical.isRedline ? "#ff4d38" : "#45c486";
+        ctx.fillRect(444, 96, 392 * (1 - timerRatio), 7);
+      }
+
       // Level 1 interactive tutorial strip (top center)
       if (state.currentLevel === 1 && state.tutorialStep < 3) {
         const steps = [
@@ -2185,6 +2266,12 @@
       drawMainMenu();
     } else if (state.mode === "paused") {
       drawOverlayBanner("PAUSED", "Press P or Esc to resume winding", "RESUME (P)");
+    } else if (state.mode === "victory") {
+      drawOverlayBanner(
+        "LEVEL 1 COMPLETE!",
+        "The clockwork is stable! Level 2: The Friction Chamber is now unlocked.",
+        "CLICK FOR LEVEL 2"
+      );
     } else if (state.mode === "gameover") {
       drawOverlayBanner(
         "CLOCK STOPPED",
