@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Cuckoo Tachometer</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <div id="game-shell">
+    <canvas id="game-canvas" width="1280" height="720" aria-label="Cuckoo Tachometer Game"></canvas>
+
+    <!-- Basic Loading Screen Overlay -->
+    <div id="loading-screen" class="overlay">
+      <div class="loader-card">
+        <div class="gear-spinner" aria-hidden="true"></div>
+        <h1>Cuckoo Tachometer</h1>
+        <p class="subtitle">Winding the brass gears...</p>
+        <div class="progress-track">
+          <div id="loading-bar" class="progress-fill"></div>
+        </div>
+        <span id="loading-percent">0%</span>
+      </div>
+    </div>
+  </div>
+
+  <script src="script.js"></script>
+</body>
+</html>
